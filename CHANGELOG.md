@@ -38,9 +38,11 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
   facets (`sak.project/1` and `sak.report/1` now carry `stats`), rendered as
   KPI tiles plus distribution bars with percentages.
 - Dashboard polish: breadcrumbs, sortable table headers, numbered pagination,
-  relative timestamps with full ISO tooltips, sticky headers, landmark and
-  table semantics for accessibility, SonarQube deep links, and a notice when
-  a snapshot holds fewer issues than the analysis reports.
+  relative timestamps with full ISO tooltips, fixed-width (colgroup) issue
+  columns, grouped severity/type filters, compact rows with ellipsized file
+  paths, landmark and table semantics for accessibility, SonarQube deep
+  links, and a notice when a snapshot holds fewer issues than the analysis
+  reports. Charts and KPI statistics sit above the issue table.
 - Fix dashboard scrollbars (cards no longer become scroll containers; tables
   scroll only inside their wrapper; thin themed scrollbar styling), preserve
   sort state when filtering, add explicit "all types" / "all severities" /

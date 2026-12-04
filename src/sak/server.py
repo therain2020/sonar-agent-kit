@@ -156,8 +156,16 @@ h2.first { margin-top: 26px; }
 .delta { font: 11.5px var(--mono); margin-top: 6px; }
 .delta.up { color: var(--bad); } .delta.down { color: var(--ok); } .delta.flat { color: var(--muted); }
 .filters {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px;
   padding: 12px 14px; border-bottom: 1px solid var(--line-soft);
+}
+.filters form { display: flex; gap: 8px; flex: 1 1 320px; }
+.filters .group {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.filters .group-label {
+  font: 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--dim); margin-right: 2px;
 }
 .filters input[type=text] {
   background: #0d0f13; border: 1px solid var(--line); border-radius: 10px;
@@ -178,9 +186,13 @@ table.issues {
   border-collapse: separate;
   border-spacing: 0;
 }
-table.issues td { vertical-align: top; }
+table.issues th { white-space: nowrap; padding: 9px 12px; }
+table.issues td { vertical-align: middle; padding: 9px 12px; }
+table.issues .pill { padding: 1px 8px; font-size: 10.5px; }
 td.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-td.wrap { overflow-wrap: anywhere; }
+.pathcell { display: flex; min-width: 0; }
+.pathcell .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pathcell .line { color: var(--dim); white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
 .pager {
   display: flex; align-items: center; gap: 14px;
   padding: 12px 14px; border-top: 1px solid var(--line-soft);
@@ -203,7 +215,6 @@ main { display: block; }
 .crumbs a:hover { color: #fff; }
 .crumbs .sep { color: var(--dim); }
 .tablewrap { overflow-x: auto; }
-table.issues thead th { position: sticky; top: 64px; background: #0f1115; z-index: 1; }
 th a { color: var(--muted); }
 th a:hover { color: #fff; }
 th .arrow { color: var(--blue-soft); margin-left: 4px; }
@@ -651,37 +662,44 @@ def _filter_bar(
         f"{hidden}<button>Search</button></form>{reset}"
     )
     sev_counts = _count_attr(issues, "severity")
-    for candidate in SEVERITY_ORDER:
-        count = sev_counts.get(candidate)
-        if count:
-            parts.append(
-                _filter_link(
-                    base_path,
-                    params(sev=candidate),
-                    f"{candidate} {count}",
-                    active=candidate == sev,
-                )
-            )
-    parts.append(
+    severity_links = [
         _filter_link(
-            base_path, params(sev=""), "all severities", active=not sev
+            base_path,
+            params(sev=candidate),
+            f"{candidate} {count}",
+            active=candidate == sev,
         )
+        for candidate in SEVERITY_ORDER
+        for count in [sev_counts.get(candidate)]
+        if count
+    ]
+    severity_links.append(
+        _filter_link(base_path, params(sev=""), "all", active=not sev)
     )
-    parts.append("<span class='spacer'></span>")
+    parts.append(
+        "<span class='group'><span class='group-label'>severity</span>"
+        + "".join(severity_links)
+        + "</span>"
+    )
     type_counts = _count_attr(issues, "type")
-    for candidate, count in sorted(type_counts.items()):
-        parts.append(
-            _filter_link(
-                base_path,
-                params(type=candidate),
-                f"{candidate} {count}",
-                active=candidate == typ,
-            )
+    type_links = [
+        _filter_link(
+            base_path,
+            params(type=candidate),
+            f"{candidate} {count}",
+            active=candidate == typ,
         )
+        for candidate, count in sorted(type_counts.items())
+    ]
     if typ:
-        parts.append(
-            _filter_link(base_path, params(type=""), "all types", active=False)
+        type_links.append(
+            _filter_link(base_path, params(type=""), "all", active=False)
         )
+    parts.append(
+        "<span class='group'><span class='group-label'>type</span>"
+        + "".join(type_links)
+        + "</span>"
+    )
     parts.append("</div>")
     return "".join(parts)
 
@@ -760,13 +778,16 @@ def _issue_row(
             f"/project/{quote(project_key)}/file/{quote(component)}?snap={snapshot_id}"
         )
         file_cell = (
-            f"<a class='mono' href='{html.escape(file_url)}'>"
-            f"{html.escape(component)}</a>"
+            f"<a class='mono path' title='{html.escape(component)}' "
+            f"href='{html.escape(file_url)}'>{html.escape(component)}</a>"
         )
     else:
-        file_cell = f"<span class='mono'>{html.escape(component)}</span>"
+        file_cell = (
+            f"<span class='mono path' title='{html.escape(component)}'>"
+            f"{html.escape(component)}</span>"
+        )
     if line:
-        file_cell += f"<span class='mono dim'>:{line}</span>"
+        file_cell += f"<span class='line'>:{line}</span>"
     sonar_cell = ""
     if host and issue.get("key") and project_key:
         sonar_url = (
@@ -782,7 +803,7 @@ def _issue_row(
         "<tr>"
         f"<td>{_severity_pill(issue.get('severity'))}</td>"
         f"<td><span class='pill neutral'>{html.escape(issue.get('type') or '')}</span></td>"
-        f"<td class='wrap'>{file_cell}</td>"
+        f"<td><span class='pathcell'>{file_cell}</span></td>"
         f"<td class='mono dim'>{html.escape(issue.get('rule') or '')}</td>"
         f"<td class='trunc' title='{message}'>{message}</td>"
         f"<td class='num'>{sonar_cell}</td>"
@@ -916,8 +937,8 @@ def _issues_section(
         + "<div class='tablewrap'><table class='issues'>"
         "<caption class='sr-only'>Unresolved issues</caption>"
         "<colgroup>"
-        "<col style='width:104px'><col style='width:128px'><col style='width:34%'>"
-        "<col style='width:17%'><col><col style='width:44px'>"
+        "<col style='width:96px'><col style='width:118px'><col style='width:30%'>"
+        "<col style='width:16%'><col><col style='width:40px'>"
         "</colgroup>"
         + header
         + f"<tbody>{rows or '<tr><td colspan=6 class=empty>no issues match these filters</td></tr>'}</tbody></table></div>"

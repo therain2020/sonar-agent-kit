@@ -203,10 +203,10 @@ def test_pagination_filters_and_delta(sak_env):
 
         _, _, filtered = _get(base, "/project/big?sev=CRITICAL")
         assert "of 15" in filtered
-        assert "all severities" in filtered
+        assert ">all</a>" in filtered  # reset link for the active severity
 
         _, _, kept = _get(base, "/project/big?sort=line&dir=desc&type=BUG")
-        assert "all types" in kept  # explicit reset for the type filter
+        assert kept.count(">all</a>") == 2  # severity + type reset links
         assert "dir=desc" in kept  # filter links preserve the sort state
 
         _, _, searched = _get(base, "/project/big?q=f1.py")
