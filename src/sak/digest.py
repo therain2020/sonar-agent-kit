@@ -7,9 +7,10 @@ Exit codes: ``0`` pass, ``1`` fail (Sonar check failure or quality gate ERROR),
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from . import credentials
+from . import credentials, local
 from .ci.base import aggregate_checks
 from .ci.github import GitHubProvider
 from .config import load_config
@@ -82,12 +83,27 @@ def _count_by(issues: Sequence[dict[str, Any]], field: str) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def local_repo_root(
+    cfg: dict[str, Any], repo: str, override: str | None = None
+) -> Any:
+    explicit = override or ((cfg.get("ci") or {}).get("local_repos") or {}).get(repo)
+    if explicit:
+        if not Path(explicit).is_dir():
+            raise DigestError(f"local repository path does not exist: {explicit}")
+        root = local.find_repo_root(explicit)
+        if root is None:
+            raise DigestError(f"local repository not found at {explicit}")
+        return root
+    return local.find_repo_root()
+
+
 def build_report(
     repo: str,
     pr_number: int,
     project_key: str | None = None,
     cfg: dict[str, Any] | None = None,
     issue_limit: int = 50,
+    repo_path: str | None = None,
 ) -> tuple[dict[str, Any], int]:
     cfg = cfg or load_config()
     projects = (cfg.get("sonar") or {}).get("projects") or {}
@@ -109,6 +125,12 @@ def build_report(
     ci_state = aggregate_checks(checks)
     if ci_state == "none":
         ci_state = "unknown"
+
+    root = local_repo_root(cfg, repo, repo_path)
+    checkout = local.check_report_checkout(
+        root, identity.head_sha, identity.head_ref or None
+    )
+    snippet_context = int((cfg.get("report") or {}).get("snippet_context") or 3)
 
     caps = sonar.capabilities()
     degraded_reasons: list[str] = []
@@ -170,6 +192,13 @@ def build_report(
     gate_status = (gate or {}).get("status")
     verdict, exit_code = decide_verdict(gate_status, sonar_state, sonar_error)
     items = (issues or {}).get("items") or []
+    if checkout.status == "match":
+        for item in items:
+            window = local.snippet(
+                root, item.get("component") or "", item.get("line"), snippet_context
+            )
+            if window:
+                item["snippet"] = window
 
     report: dict[str, Any] = {
         "schema": REPORT_SCHEMA,
@@ -196,6 +225,7 @@ def build_report(
             "error": sonar_error,
         },
         "verdict": verdict,
+        "local": checkout.as_dict(),
         "degraded": bool(degraded_reasons),
         "degraded_reason": "; ".join(degraded_reasons) or None,
     }
@@ -254,6 +284,7 @@ def build_issues(
     branch: str | None = None,
     limit: int = 100,
     cfg: dict[str, Any] | None = None,
+    repo_path: str | None = None,
 ) -> dict[str, Any]:
     cfg = cfg or load_config()
     sonar = make_sonar(cfg)
@@ -281,6 +312,17 @@ def build_issues(
             raise
 
     items = data.get("items") or []
+    root = local.find_repo_root(repo_path) if repo_path else local.find_repo_root()
+    checkout = local.check_branch_checkout(root, branch)
+    snippet_context = int((cfg.get("report") or {}).get("snippet_context") or 3)
+    if checkout.status in ("match", "unverified"):
+        for item in items:
+            window = local.snippet(
+                root, item.get("component") or "", item.get("line"), snippet_context
+            )
+            if window:
+                item["snippet"] = window
+
     return {
         "schema": ISSUES_SCHEMA,
         "generated_at": _now(),
@@ -290,9 +332,34 @@ def build_issues(
         "by_type": _count_by(items, "type"),
         "by_severity": _count_by(items, "severity"),
         "items": items,
+        "local": checkout.as_dict(),
         "degraded": degraded_reason is not None,
         "degraded_reason": degraded_reason,
     }
+
+
+def _local_note(data: dict[str, Any]) -> str | None:
+    info = data.get("local") or {}
+    status = info.get("status")
+    if status == "mismatch":
+        return f"local checkout: MISMATCH - {info.get('hint')}"
+    if status == "missing":
+        return f"local checkout: NOT FOUND - {info.get('hint')}"
+    if status == "unverified":
+        return f"local checkout: unverified ({info.get('branch') or '-'}) - {info.get('hint')}"
+    return None
+
+
+def _snippet_lines(snippet: dict[str, Any] | None) -> list[str]:
+    if not snippet:
+        return []
+    rendered = []
+    for entry in snippet.get("lines") or []:
+        marker = ">>>" if entry.get("line") == snippet.get("line") else "   "
+        rendered.append(
+            f"      {marker} {str(entry.get('line', '')):>4} | {entry.get('code', '')}"
+        )
+    return rendered
 
 
 def render_report_text(report: dict[str, Any], exit_code: int, full: bool = False) -> str:
@@ -304,6 +371,9 @@ def render_report_text(report: dict[str, Any], exit_code: int, full: bool = Fals
         f"repo: {report['repo']}  PR #{report['pr']}  commit {report['commit'][:7]}",
         f"ci: {ci['state']}  sonar check: {ci['sonar_check_state']}",
     ]
+    note = _local_note(report)
+    if note:
+        lines.append(note)
     failing = [
         check["name"]
         for check in ci["checks"]
@@ -333,6 +403,7 @@ def render_report_text(report: dict[str, Any], exit_code: int, full: bool = Fals
             f"  [{item.get('severity')}/{item.get('type')}] {location} "
             f"{item.get('rule')}: {item.get('message')}"
         )
+        lines.extend(_snippet_lines(item.get("snippet")))
     if not full and len(issues["items"]) > 5:
         lines.append(f"  ... {len(issues['items']) - 5} more (use --full)")
     if report.get("degraded"):
@@ -365,6 +436,9 @@ def render_issues_text(data: dict[str, Any]) -> str:
         + (f"  branch {data['branch']}" if data.get("branch") else ""),
         f"unresolved issues: {data['total']}",
     ]
+    note = _local_note(data)
+    if note:
+        lines.append(note)
     items = data.get("items") or []
     for item in items:
         location = item.get("component") or ""
@@ -374,6 +448,7 @@ def render_issues_text(data: dict[str, Any]) -> str:
             f"  [{item.get('severity')}/{item.get('type')}] {location} "
             f"{item.get('rule')}: {item.get('message')}"
         )
+        lines.extend(_snippet_lines(item.get("snippet")))
     if data.get("degraded"):
         lines.append(f"degraded: {data.get('degraded_reason')}")
     return "\n".join(lines)

@@ -31,10 +31,13 @@ credentials yourself.
 
    - `0` — pass. Report the gate status and issue counts.
    - `1` — fail. Read `sonar.new_code_issues.items[]` (fields: `rule`,
-     `severity`, `type`, `component`, `line`, `message`) and fix them, then
-     re-run the command.
+     `severity`, `type`, `component`, `line`, `message`, and `snippet` with
+     the analyzed code lines) and fix them, then re-run the command.
    - `2` — unknown. Run `sak doctor` once, report the error to the user, and
      stop. Do not treat this as a pass.
+
+3. If `local.status` is `mismatch`, run the `git checkout` command from
+   `local.hint` before editing, then re-run to get snippets.
 
 3. If `degraded` is `true`, mention the `degraded_reason` (Community Edition
    cannot analyse pull requests, so project-wide results were used).

@@ -31,6 +31,11 @@ th { background: #f0f3f6; }
 .ok { color: #1a7f37; } .bad { color: #cf222e; } .warn { color: #9a6700; }
 .muted { color: #656d76; }
 code { background: #f0f3f6; padding: 1px 4px; }
+.issue { margin: 14px 0; }
+pre { background: #fff; border: 1px solid #d0d7de; padding: 8px;
+      font-size: 12px; overflow-x: auto; }
+pre span { display: block; white-space: pre; }
+.hit { background: #fff8c5; }
 """
 
 
@@ -252,29 +257,49 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
             "<p>No report recorded for this pull request yet. Run "
             f"<code>sak report --repo {html.escape(repo)} --pr {number}</code>.</p>",
         )
-    rows = "".join(
-        "<tr><td>{sev}</td><td>{type}</td><td>{where}</td><td>{rule}</td><td>{message}</td></tr>".format(
-            sev=html.escape(issue.get("severity") or ""),
-            type=html.escape(issue.get("type") or ""),
-            where=html.escape(
-                (issue.get("component") or "")
-                + (f":{issue['line']}" if issue.get("line") else "")
-            ),
-            rule=html.escape(issue.get("rule") or ""),
-            message=html.escape(issue.get("message") or ""),
-        )
-        for issue in snapshot["issues"]
-    )
+    blocks = "".join(_issue_block(issue) for issue in snapshot["issues"])
     body = (
         f"<p>verdict: {html.escape(snapshot.get('verdict') or '-')} &nbsp; "
         f"gate: {_badge(snapshot.get('gate_status'))} &nbsp; "
         f"issues: {snapshot.get('issues_total') or 0} &nbsp; "
         f"recorded: {html.escape(snapshot.get('created_at') or '')}</p>"
-        "<h2>issues</h2><table><tr><th>severity</th><th>type</th><th>where</th>"
-        f"<th>rule</th><th>message</th></tr>{rows or '<tr><td colspan=5>none</td></tr>'}</table>"
+        f"<h2>issues</h2>{blocks or '<p class=muted>no issues recorded</p>'}"
         "<p class='muted'><a href='/'>back to overview</a></p>"
     )
     return _layout(f"{repo} #{number}", body)
+
+
+def _issue_block(issue: dict[str, Any]) -> str:
+    location = issue.get("component") or ""
+    if issue.get("line"):
+        location += f":{issue['line']}"
+    header = (
+        f"<p>[{html.escape(issue.get('severity') or '')}/"
+        f"{html.escape(issue.get('type') or '')}] {html.escape(location)} "
+        f"<code>{html.escape(issue.get('rule') or '')}</code> "
+        f"{html.escape(issue.get('message') or '')}</p>"
+    )
+    return f"<div class='issue'>{header}{_snippet_html(issue.get('snippet_json'))}</div>"
+
+
+def _snippet_html(raw: Any) -> str:
+    if not raw:
+        return ""
+    try:
+        snippet = json.loads(raw)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(snippet, dict):
+        return ""
+    highlighted = snippet.get("line")
+    rows = []
+    for entry in snippet.get("lines") or []:
+        code = html.escape(str(entry.get("code") or "")) or "&nbsp;"
+        number = entry.get("line")
+        prefix = f"{str(number):>5} | "
+        attr = " class='hit'" if number == highlighted else ""
+        rows.append(f"<span{attr}>{prefix}{code}</span>")
+    return "<pre>" + "\n".join(rows) + "</pre>"
 
 
 def _trend_svg(values: list[float], label: str, width: int = 360, height: int = 90) -> str:

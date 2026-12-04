@@ -47,9 +47,9 @@ sak init --non-interactive --sonar-host https://sonar.internal `
 | `sak auth set sonar\|github` | Store a token in the Windows Credential Manager |
 | `sak auth status` | Show masked token status and source |
 | `sak auth delete sonar\|github` | Remove a stored token |
-| `sak report --repo o/r --pr N [--json] [--full] [--no-cache]` | Joint CI + Sonar digest for a pull request |
+| `sak report --repo o/r --pr N [--json] [--full] [--no-cache] [--repo-path P]` | Joint CI + Sonar digest with code context from the local checkout |
 | `sak project <key> [--branch B] [--json] [--no-cache]` | Quality gate, measures, unresolved issue count |
-| `sak issues <key> [--type T] [--severity S] [--branch B] [--json]` | Unresolved issue list |
+| `sak issues <key> [--type T] [--severity S] [--branch B] [--json] [--repo-path P]` | Unresolved issues with code context |
 | `sak serve [--port 8765]` | Local read-only dashboard (127.0.0.1 only) |
 | `sak audit [--json]` | Print endpoint/host/method/dependency inventory |
 | `sak doctor` | Check config, credentials, `gh` availability, Sonar reachability |
@@ -59,6 +59,24 @@ sak init --non-interactive --sonar-host https://sonar.internal `
 `0` pass · `1` fail (Sonar check failure or quality gate `ERROR`) · `2` unknown: tool, network, or configuration error, or no analysis result (`gate: NONE`).
 
 When no Sonar-related CI check exists, the quality gate is authoritative. Community Edition (no PR analysis) degrades automatically to project-wide queries and the report is marked `degraded: true` with a reason.
+
+## Issue code context
+
+Issues alone (`file:line`) are hard to act on, so `report` and `issues` read a
+few lines of real code (±3 by default, `report.snippet_context`) from the
+**local git working copy** — no new network endpoint, no source upload.
+
+The CLI validates the checkout first:
+
+- `report`: local `HEAD` must equal the analyzed PR commit, otherwise
+  `local.status = "mismatch"` and the hint says `git checkout <branch/commit>`;
+  no snippet is attached until the branch is switched.
+- `issues --branch`: the current branch must match the `--branch` value.
+
+The repository is found from `--repo-path`, then `ci.local_repos[repo]` in the
+config, then by walking up from the current directory. Bounded snippets are
+stored with the issue in the local history database and highlighted in the
+dashboard's PR page.
 
 ## Dashboard
 

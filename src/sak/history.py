@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS issues (
     type TEXT,
     component TEXT,
     line INTEGER,
-    message TEXT
+    message TEXT,
+    snippet_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_issues_snapshot ON issues (snapshot_id);
 CREATE TABLE IF NOT EXISTS ci_runs (
@@ -71,6 +72,15 @@ class HistoryStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(_SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        columns = {
+            row[1] for row in self._conn.execute("PRAGMA table_info(issues)").fetchall()
+        }
+        if "snippet_json" not in columns:
+            self._conn.execute("ALTER TABLE issues ADD COLUMN snippet_json TEXT")
+            self._conn.commit()
 
     def close(self) -> None:
         self._conn.close()
@@ -189,13 +199,15 @@ class HistoryStore:
                 item.get("component"),
                 item.get("line"),
                 item.get("message"),
+                json.dumps(item["snippet"]) if item.get("snippet") else None,
             )
             for item in items[:_MAX_ISSUES_PER_SNAPSHOT]
         ]
         if rows:
             self._conn.executemany(
-                "INSERT INTO issues (snapshot_id, key, rule, severity, type, component, line, message)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO issues"
+                " (snapshot_id, key, rule, severity, type, component, line, message, snippet_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 rows,
             )
 
@@ -235,7 +247,7 @@ class HistoryStore:
         data["issues"] = [
             dict(issue)
             for issue in self._conn.execute(
-                "SELECT key, rule, severity, type, component, line, message"
+                "SELECT key, rule, severity, type, component, line, message, snippet_json"
                 " FROM issues WHERE snapshot_id = ? ORDER BY severity, component",
                 (data["id"],),
             )

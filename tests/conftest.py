@@ -1,4 +1,5 @@
 import json
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -68,6 +69,34 @@ def sak_env(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "github-token-for-tests-5432")
     monkeypatch.setattr(credentials, "_win_get", lambda name: None)
     return tmp_path
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    git("init", "-q", "--initial-branch=main")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    source = root / "src"
+    source.mkdir()
+    (source / "app.py").write_text(
+        "\n".join(f"line {number} of code" for number in range(1, 21)) + "\n",
+        encoding="utf-8",
+    )
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    return {"root": str(root), "sha": sha}
 
 
 @pytest.fixture

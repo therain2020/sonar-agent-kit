@@ -24,7 +24,11 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
   (PR → project-wide → new-code filter → unresolved).
 - GitHub provider: PR head commit and commit check-runs, Sonar check pattern
   matching (`*sonar*` by default).
-- Local SQLite history store (metadata only) with `--no-cache` opt-out.
+- Issue code context from the local git working copy: ±3 lines around each
+  issue in `report` / `issues` output and JSON, with automatic checkout
+  validation (PR head commit / branch) and `git checkout` hints on mismatch.
+- Local SQLite history store (metadata plus bounded snippets) with
+  `--no-cache` opt-out.
 - `sak serve` — read-only dashboard on `127.0.0.1` with inline SVG trends,
   CSP `default-src 'self'`, no JavaScript or external assets.
 - Documentation: `README.md`, `docs/SECURITY.md`, `docs/agent.md`, LICENSE

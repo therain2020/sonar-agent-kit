@@ -28,10 +28,15 @@ def test_decide_verdict_table(gate, check_state, error, verdict, code):
     assert decide_verdict(gate, check_state, error) == (verdict, code)
 
 
-def _github_routes(conclusion="success", names=("SonarQube Quality Gate", "build")):
+def _github_routes(
+    conclusion="success",
+    names=("SonarQube Quality Gate", "build"),
+    sha="abc123",
+    head_ref="feature/x",
+):
     return {
-        "/repos/o/r/pulls/1": lambda q: (200, {"head": {"sha": "abc123"}}),
-        "/repos/o/r/commits/abc123/check-runs": lambda q: (
+        "/repos/o/r/pulls/1": lambda q: (200, {"head": {"sha": sha, "ref": head_ref}}),
+        f"/repos/o/r/commits/{sha}/check-runs": lambda q: (
             200,
             {
                 "total_count": len(names),
@@ -48,7 +53,7 @@ def _github_routes(conclusion="success", names=("SonarQube Quality Gate", "build
     }
 
 
-def _sonar_routes(gate_status="OK"):
+def _sonar_routes(gate_status="OK", component="src/x.py", line=42):
     def gate(query):
         return (
             200,
@@ -77,8 +82,8 @@ def _sonar_routes(gate_status="OK"):
                     "rule": "python:S1234",
                     "severity": "MAJOR",
                     "type": "BUG",
-                    "component": "proj:src/x.py",
-                    "line": 42,
+                    "component": f"proj:{component}",
+                    "line": line,
                     "message": "bug here",
                 }
             ],
@@ -259,6 +264,70 @@ def test_build_issues_branch_fallback(serve, handler_factory, configure):
     assert data["branch"] is None
     assert data["total"] == 1
     assert data["by_severity"] == {"BLOCKER": 1}
+
+
+def test_build_report_includes_local_code(git_repo, serve, handler_factory, configure):
+    sonar_base = serve(handler_factory(_sonar_routes(component="src/app.py", line=5)))
+    gh_base = serve(handler_factory(_github_routes(sha=git_repo["sha"])))
+    configure(sonar_base, gh_base)
+
+    report, code = build_report("o/r", 1, repo_path=git_repo["root"])
+
+    assert code == 0
+    assert report["local"]["status"] == "match"
+    assert report["local"]["branch"] == "main"
+    item = report["sonar"]["new_code_issues"]["items"][0]
+    assert item["snippet"]["line"] == 5
+    assert any("line 5 of code" in line["code"] for line in item["snippet"]["lines"])
+
+
+def test_build_report_local_mismatch_omits_code(git_repo, serve, handler_factory, configure):
+    sonar_base = serve(handler_factory(_sonar_routes(component="src/app.py", line=5)))
+    gh_base = serve(handler_factory(_github_routes(sha="0" * 40, head_ref="feature/x")))
+    configure(sonar_base, gh_base)
+
+    report, code = build_report("o/r", 1, repo_path=git_repo["root"])
+
+    assert code == 0
+    assert report["local"]["status"] == "mismatch"
+    assert "git checkout feature/x" in report["local"]["hint"]
+    assert "snippet" not in report["sonar"]["new_code_issues"]["items"][0]
+
+
+def test_build_issues_local_code_and_branch_validation(
+    git_repo, serve, handler_factory, configure
+):
+    routes = {
+        "/api/server/version": lambda q: (200, "10.4.1", "text/plain"),
+        "/api/system/status": lambda q: (200, {"status": "UP", "edition": "Developer"}),
+        "/api/issues/search": lambda q: (
+            200,
+            {
+                "total": 1,
+                "issues": [
+                    {
+                        "key": "k1",
+                        "rule": "python:S1",
+                        "severity": "MAJOR",
+                        "type": "BUG",
+                        "component": "proj:src/app.py",
+                        "line": 7,
+                        "message": "bug",
+                    }
+                ],
+            },
+        ),
+    }
+    configure(serve(handler_factory(routes)))
+
+    data = build_issues("proj", branch="main", repo_path=git_repo["root"])
+    assert data["local"]["status"] == "match"
+    assert data["items"][0]["snippet"]["line"] == 7
+
+    wrong = build_issues("proj", branch="release/1.0", repo_path=git_repo["root"])
+    assert wrong["local"]["status"] == "mismatch"
+    assert "git checkout release/1.0" in wrong["local"]["hint"]
+    assert "snippet" not in wrong["items"][0]
 
 
 def test_build_report_requires_project_mapping(serve, handler_factory, configure, sak_env):

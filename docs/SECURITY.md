@@ -64,7 +64,7 @@ characters (`****abcd`).
 | Path | Content | Sensitivity |
 |---|---|---|
 | `%APPDATA%\sonar-agent-kit\config.json` | Sonar host, repo→project mapping, auth mode, port, CA path | Non-sensitive configuration; **never contains tokens** |
-| `%LOCALAPPDATA%\sonar-agent-kit\history.db` | Snapshot metadata: timestamps, gate statuses, measure values, issue rule/severity/component/line/message | Metadata only; **no source code is stored** |
+| `%LOCALAPPDATA%\sonar-agent-kit\history.db` | Snapshot metadata (timestamps, gate statuses, measures, issue rule/severity/component/line/message) plus bounded code snippets read from the local working copy (±3 lines per issue, `--no-cache` opt-out) | Local-only; snippet content already exists on this machine |
 | Windows Credential Manager | Tokens | OS-protected |
 
 The history database is local-only, is read by the dashboard, and can be
@@ -87,6 +87,7 @@ snapshot writes.
 | Sonar/GitHub tokens | Credential Manager → CLI process memory → `Authorization` header over TLS | Not printed, not stored, not passed as arguments; error messages do not include headers |
 | Report data | Sonar/GitHub → CLI memory → stdout | Agent sees only the structured digest; nothing is uploaded |
 | History data | CLI → local SQLite | Local machine only; dashboard on loopback |
+| Issue code context | local git working copy → CLI memory → stdout / local SQLite | No new endpoint or upload; snippet is bounded and path-traversal guarded; checkout commit/branch validated before reading |
 | Network egress | CLI → allowlisted hosts | Host allowlist + GET-only |
 
 Trust boundary: an AI agent may execute `sak` but must not be able to read
@@ -108,6 +109,7 @@ or the credential store, restrict it at the deployment level (see below).
 - [ ] `sak audit` reports zero runtime dependencies and no telemetry
 - [ ] Source tree reviewed: no write paths, no data uploads
 - [ ] Token storage reviewed (`credentials.py`, Windows Credential Manager)
+- [ ] Local code context reviewed (`local.py`: read-only file access, no network)
 - [ ] Dashboard binding reviewed (`server.py`, loopback only)
 - [ ] Test suite passes (`python -m pytest`)
 

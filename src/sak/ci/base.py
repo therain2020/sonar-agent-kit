@@ -23,6 +23,7 @@ class PrIdentity:
     repo: str
     number: int
     head_sha: str
+    head_ref: str = ""
     url: str = ""
     title: str = ""
 

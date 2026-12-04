@@ -1,3 +1,5 @@
+import json
+
 from sak.history import HistoryStore
 
 SAMPLE_REPORT = {
@@ -27,6 +29,17 @@ SAMPLE_REPORT = {
                     "component": "src/a.py",
                     "line": 3,
                     "message": "bug",
+                    "snippet": {
+                        "from": 1,
+                        "to": 4,
+                        "line": 3,
+                        "lines": [
+                            {"line": 1, "code": "def handler():"},
+                            {"line": 2, "code": "    payload = request.json()"},
+                            {"line": 3, "code": "    db.execute(payload['sql'])"},
+                            {"line": 4, "code": "    return ok()"},
+                        ],
+                    },
                 },
                 {
                     "key": "k2",
@@ -72,6 +85,9 @@ def test_record_report_and_read_back(sak_env):
         assert latest["verdict"] == "pass"
         assert latest["pull_request"] == 1
         assert [issue["rule"] for issue in latest["issues"]] == ["python:S1", "python:S2"]
+        snippet = json.loads(latest["issues"][0]["snippet_json"])
+        assert snippet["line"] == 3
+        assert latest["issues"][1]["snippet_json"] is None
         assert store.snapshot_count() == 1
 
 

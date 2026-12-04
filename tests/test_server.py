@@ -62,12 +62,14 @@ def test_project_page_with_trend(dashboard):
     assert "84.0" in body
 
 
-def test_pr_page_lists_issues(dashboard):
+def test_pr_page_lists_issues_with_code(dashboard):
     base, _ = dashboard
     status, _, body = _get(base, "/pr/o/r/1")
     assert status == 200
     assert "python:S1" in body
     assert "pass" in body
+    assert "db.execute(payload[&#x27;sql&#x27;])" in body
+    assert "class='hit'" in body
 
 
 def test_unknown_routes_404(dashboard):

@@ -47,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--project-key", help="SonarQube project key for --repo")
     init.add_argument("--github-auth", choices=AUTH_MODES)
     init.add_argument("--port", type=int)
+    init.add_argument("--repo-path", help="local repository working copy for this repo")
     init.add_argument("--token-stdin", action="store_true", help="read Sonar token from stdin")
     init.set_defaults(func=cmd_init)
 
@@ -65,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--repo", required=True, help="repository, owner/name")
     report.add_argument("--pr", type=int, required=True, help="pull request number")
     report.add_argument("--project-key", help="override the configured Sonar project key")
+    report.add_argument("--repo-path", help="local repository working copy for issue code context")
     report.add_argument("--json", action="store_true")
     report.add_argument("--full", action="store_true", help="list every issue, not just the first 5")
     report.add_argument("--no-cache", action="store_true", help="do not write a dashboard snapshot")
@@ -82,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     issues.add_argument("--type", dest="types", help="comma-separated, e.g. BUG,VULNERABILITY")
     issues.add_argument("--severity", dest="severities", help="comma-separated, e.g. BLOCKER,CRITICAL")
     issues.add_argument("--branch")
+    issues.add_argument("--repo-path", help="local repository working copy for issue code context")
     issues.add_argument("--limit", type=int, default=100)
     issues.add_argument("--json", action="store_true")
     issues.set_defaults(func=cmd_issues)
@@ -124,6 +127,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         project_key = args.project_key
         auth_mode = args.github_auth or cfg["ci"]["auth"]
         port = args.port or cfg["dashboard"]["port"]
+        repo_path = args.repo_path
         token = sys.stdin.readline().strip() if args.token_stdin else None
     else:
         if not sys.stdin.isatty():
@@ -138,6 +142,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         project_key = _prompt("Sonar project key for this repo", existing.get(repo, repo))
         auth_mode = _prompt(f"GitHub auth ({'/'.join(AUTH_MODES)})", cfg["ci"]["auth"])
         port = int(_prompt("Dashboard port", str(cfg["dashboard"]["port"])))
+        repo_path = _prompt(
+            "Local repo path (for issue code context, optional)",
+            (cfg["ci"].get("local_repos") or {}).get(repo, ""),
+        )
         token = getpass.getpass("Sonar token (leave empty to skip): ").strip() or None
 
     if not host.startswith(("http://", "https://")):
@@ -153,6 +161,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     cfg["sonar"]["host"] = host.rstrip("/")
     cfg["sonar"].setdefault("projects", {})[repo] = project_key
     cfg["ci"]["auth"] = auth_mode
+    cfg["ci"].setdefault("local_repos", {})
+    if repo_path:
+        cfg["ci"]["local_repos"][repo] = repo_path
     cfg["dashboard"]["port"] = int(port)
     path = save_config(cfg)
 
@@ -225,6 +236,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         pr_number=args.pr,
         project_key=args.project_key,
         cfg=cfg,
+        repo_path=args.repo_path,
     )
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -276,6 +288,7 @@ def cmd_issues(args: argparse.Namespace) -> int:
         branch=args.branch,
         limit=max(1, args.limit),
         cfg=load_config(),
+        repo_path=args.repo_path,
     )
     if args.json:
         print(json.dumps(data, indent=2, ensure_ascii=False))

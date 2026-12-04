@@ -48,6 +48,7 @@ class GitHubProvider:
             repo=repo,
             number=int(pr),
             head_sha=head.get("sha") or "",
+            head_ref=head.get("ref") or "",
             url=data.get("html_url") or "",
             title=data.get("title") or "",
         )

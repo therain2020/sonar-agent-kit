@@ -16,7 +16,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "host": "https://api.github.com",
         "auth": "auto",
         "sonar_check_patterns": ["*sonar*"],
+        "local_repos": {},
     },
+    "report": {"snippet_context": 3},
     "history": {"enabled": True},
     "dashboard": {"port": 8765},
 }

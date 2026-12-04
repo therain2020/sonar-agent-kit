@@ -32,12 +32,16 @@ ci.sonar_check_state   success | pending | failure | none
 sonar.gate.status      OK | ERROR | NONE
 sonar.new_code_issues.total / by_type / items[]
 sonar.error       fetch error message when Sonar was unreachable
+local.status      match | mismatch | missing | unverified
+local.hint        what to do (e.g. "run: git checkout feature/x")
 verdict           pass | fail | unknown
 degraded          true when a Community-edition fallback was used
 degraded_reason   human-readable explanation of the fallback
 ```
 
-Issue item fields: `rule`, `severity`, `type`, `component`, `line`, `message`.
+Issue item fields: `rule`, `severity`, `type`, `component`, `line`, `message`,
+and `snippet` when `local.status == "match"`:
+`{"from": 39, "to": 45, "line": 42, "lines": [{"line": 39, "code": "..."}]}`.
 
 ## Other commands
 
@@ -56,7 +60,11 @@ sak audit [--json]                                # endpoints/hosts/dependencies
    report the failure to the user, and stop.
 3. Treat `degraded: true` as still valid data: Community Edition analyses the
    project rather than the branch or pull request; mention this when reporting.
-4. When exit code is `1`, fix the listed issues and re-run `sak report`.
+4. If `local.status` is `mismatch`, **switch branches before editing**:
+   run the `git checkout` command in `local.hint`, then re-run the command to
+   get code snippets.
+5. When exit code is `1`, fix the listed issues (each comes with a `snippet`
+   of the analyzed code) and re-run `sak report`.
 
 ## CLAUDE.md snippet
 
