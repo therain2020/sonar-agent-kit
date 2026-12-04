@@ -29,8 +29,10 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
   validation (PR head commit / branch) and `git checkout` hints on mismatch.
 - Local SQLite history store (metadata plus bounded snippets) with
   `--no-cache` opt-out.
-- Dashboard project pages list the unresolved issues (top 25) with code
-  snippets and the highlighted line; the overview lists pull request reports.
+- Dashboard project pages list the unresolved issues (top 50) grouped by
+  file in collapsible sections with code snippets and the highlighted line;
+  the overview lists pull request reports. No auto-refresh; a global project
+  navigation sits in the header.
 - `sak auth set` strips a UTF-8 BOM/whitespace picked up when piping tokens
   on Windows (found during real-environment testing).
 - `sak serve` — read-only dashboard on `127.0.0.1` with inline SVG trends,

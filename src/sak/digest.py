@@ -248,7 +248,7 @@ def build_project(
         return (
             sonar.quality_gate(project_key, branch=target),
             sonar.measures(project_key, DEFAULT_METRICS, branch=target),
-            sonar.issues(project_key, branch=target, limit=25),
+            sonar.issues(project_key, branch=target, limit=50),
         )
 
     try:

@@ -15,7 +15,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from . import __version__
 from .history import HistoryStore
@@ -24,8 +24,8 @@ CSP = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'; "
     "img-src 'self' data:; base-uri 'none'; form-action 'none'"
 )
-REFRESH_SECONDS = 30
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+SEVERITY_ORDER = ("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO")
 
 _STYLE = """
 :root {
@@ -61,13 +61,16 @@ body {
   background-repeat: no-repeat;
   -webkit-font-smoothing: antialiased;
 }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 0 32px 56px; }
+.wrap { max-width: 1140px; margin: 0 auto; padding: 0 32px 56px; }
 a { color: var(--blue-soft); text-decoration: none; }
 a:hover { color: #fff; }
 header.top {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 22px 0; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  padding: 16px 0; border-bottom: 1px solid var(--line);
+  background: rgba(10, 11, 14, .86); backdrop-filter: blur(12px);
 }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .brand { font-size: 21px; font-weight: 600; letter-spacing: -.02em; }
 .brand em { font-style: normal; color: var(--blue-soft); }
 .brand small {
@@ -80,8 +83,8 @@ nav .pill { margin-left: 8px; }
   color: var(--muted);
 }
 h1.display {
-  font-size: clamp(32px, 4.4vw, 52px); font-weight: 350; letter-spacing: -.035em;
-  line-height: 1.04; margin: 18px 0 10px;
+  font-size: clamp(26px, 3.2vw, 38px); font-weight: 380; letter-spacing: -.03em;
+  line-height: 1.12; margin: 16px 0 8px;
 }
 .lede { color: var(--muted); max-width: 660px; margin: 0 0 8px; }
 .card {
@@ -114,6 +117,31 @@ h2.first { margin-top: 26px; }
 .pill.neutral { color: var(--muted); background: rgba(255, 255, 255, .05); border-color: var(--line); }
 .pill.nav { color: var(--text); background: rgba(255, 255, 255, .04); border-color: var(--line); }
 .pill.nav:hover { background: rgba(255, 255, 255, .09); color: #fff; }
+.pill.nav.active { background: rgba(50, 121, 249, .16); border-color: rgba(50, 121, 249, .4); color: #fff; }
+.pill.sev { font-family: var(--mono); font-size: 11px; letter-spacing: .04em; padding: 2px 9px; }
+.sev-BLOCKER { color: #ff8a80; background: rgba(255, 138, 128, .14); border-color: rgba(255, 138, 128, .35); }
+.sev-CRITICAL { color: #ffab91; background: rgba(255, 171, 145, .12); border-color: rgba(255, 171, 145, .3); }
+.sev-MAJOR { color: var(--warn); background: rgba(253, 214, 99, .10); border-color: rgba(253, 214, 99, .26); }
+.sev-MINOR { color: var(--blue-soft); background: rgba(138, 180, 248, .10); border-color: rgba(138, 180, 248, .24); }
+.sev-INFO { color: var(--muted); background: rgba(255, 255, 255, .05); border-color: var(--line); }
+details {
+  border: 1px solid var(--line); border-radius: 14px; margin: 12px 0;
+  background: rgba(255, 255, 255, .02); overflow: hidden;
+}
+details > summary {
+  cursor: pointer; list-style: none; padding: 12px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary:hover { background: rgba(255, 255, 255, .035); }
+details[open] > summary { border-bottom: 1px solid var(--line); }
+details .detail-body { padding: 4px 16px 6px; }
+.summary-file { font-family: var(--mono); font-size: 13px; }
+.summary-count { color: var(--muted); font: 12px var(--mono); white-space: nowrap; }
+.notice {
+  font: 12px/1.7 var(--mono); color: var(--muted);
+  border-left: 2px solid var(--blue); padding-left: 12px; margin: 14px 0;
+}
 table { width: 100%; border-collapse: collapse; }
 th {
   text-align: left; font: 11px/1.2 var(--mono); letter-spacing: .14em;
@@ -131,15 +159,16 @@ td.num { text-align: right; }
   font: 12px/1.5 var(--mono); color: var(--text); background: rgba(255, 255, 255, .04);
   border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px;
 }
-.issue { padding: 18px 0; border-bottom: 1px solid var(--line-soft); }
+.issue { padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
 .issue:last-child { border-bottom: none; }
 .issue p { margin: 0; }
 .issue .where { font-family: var(--mono); font-size: 13px; color: var(--text); }
 .issue .meta { margin-top: 4px; color: var(--muted); font-size: 13.5px; }
+.issue .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 pre.code {
-  background: #0d0f13; border: 1px solid var(--line); border-radius: 14px;
-  padding: 12px 0; overflow-x: auto; margin: 12px 0 0;
-  font: 12.5px/1.65 var(--mono);
+  background: #0d0f13; border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 0; overflow-x: auto; margin: 10px 0 0;
+  font: 13px/1.7 var(--mono);
 }
 pre.code span { display: block; padding: 0 16px; white-space: pre; color: #c9d1d9; }
 pre.code span.hit {
@@ -257,24 +286,37 @@ def _route_api(store_path: Path, segments: list[str]) -> tuple[int, str, bytes]:
 # -- layout -------------------------------------------------------------
 
 
-def _layout(title: str, body: str, ledger: str = "") -> str:
+def _layout(title: str, body: str, nav: str = "", updated: str = "") -> str:
+    stamp = f" &middot; snapshot {html.escape(updated)}" if updated else ""
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<meta http-equiv='refresh' content='{REFRESH_SECONDS}'>"
         f"<title>{html.escape(title)} - sak</title><style>{_STYLE}</style></head>"
         "<body><div class='wrap'>"
         "<header class='top'>"
         "<div class='brand'>sak<em>.</em>"
         "<small>sonar agent kit &middot; read-only dashboard</small></div>"
-        f"<nav><a class='pill nav' href='/'>overview</a>{ledger}</nav>"
+        f"<nav>{nav}</nav>"
         "</header>"
         f"{body}"
-        f"<footer>sak {__version__} &middot; 127.0.0.1 only &middot; refresh {REFRESH_SECONDS}s"
+        f"<footer>sak {__version__} &middot; 127.0.0.1 only{stamp}"
         " &middot; populate with <code>sak report</code> / <code>sak project</code>"
         "</footer>"
         "</div></body></html>"
     )
+
+
+def _nav(store: HistoryStore, current: str | None = None) -> str:
+    parts = ["<a class='pill nav' href='/'>overview</a>"]
+    for project in store.projects()[:8]:
+        key = project["project_key"]
+        short = key.split(":")[-1]
+        active = " active" if key == current else ""
+        parts.append(
+            f"<a class='pill nav{active}' href='/project/{quote(key)}' "
+            f"title='{html.escape(key)}'>{html.escape(short)}</a>"
+        )
+    return "".join(parts)
 
 
 def _pill(status: str | None) -> str:
@@ -302,6 +344,7 @@ def _index_page(store: HistoryStore) -> str:
         "<p class='lede'>Every snapshot your agents and teammates pulled, collected "
         "from the local history database. Nothing leaves this machine.</p>"
     )
+    nav = _nav(store)
     if not projects:
         body = hero + (
             "<div class='card empty'>No snapshots yet. Run "
@@ -309,7 +352,7 @@ def _index_page(store: HistoryStore) -> str:
             "<span class='mono'>sak report --repo owner/name --pr N</span> "
             "to populate the dashboard.</div>"
         )
-        return _layout("overview", body)
+        return _layout("overview", body, nav=nav)
 
     failing = sum(1 for project in projects if project.get("gate_status") == "ERROR")
     stats = (
@@ -377,10 +420,11 @@ def _index_page(store: HistoryStore) -> str:
         "<th style='text-align:right'>unresolved</th><th>verdict</th><th>updated</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></div>"
     )
-    return _layout("overview", body)
+    return _layout("overview", body, nav=nav)
 
 
 def _project_page(store: HistoryStore, project_key: str) -> str:
+    nav = _nav(store, current=project_key)
     latest = store.latest(project_key)
     if latest is None:
         body = (
@@ -388,7 +432,7 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
             "<div class='card empty'>No snapshots for this project yet. Run "
             f"<span class='mono'>sak project {html.escape(project_key)}</span>.</div>"
         )
-        return _layout(project_key, body)
+        return _layout(project_key, body, nav=nav)
 
     measures = json.loads(latest.get("measures_json") or "{}")
     by_type = json.loads(latest.get("by_type_json") or "{}")
@@ -461,10 +505,17 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
     )
     chips_html = chips or "<span class='muted'>none</span>"
     type_chips_html = type_chips or "<span class='muted'>none</span>"
-    issue_blocks = "".join(_issue_block(issue) for issue in store.issues_for(latest["id"]))
+    issues = store.issues_for(latest["id"])
     issue_blocks_html = (
-        issue_blocks
+        _issue_groups_html(issues)
         or "<p class='empty'>No unresolved issues recorded in this snapshot.</p>"
+    )
+    total_issues = latest.get("issues_total") or 0
+    truncation = (
+        f"<p class='notice'>Showing {len(issues)} of {total_issues} unresolved issues "
+        "recorded in this snapshot, grouped by file.</p>"
+        if total_issues > len(issues)
+        else ""
     )
     stats = (
         "<div class='grid'>"
@@ -485,15 +536,16 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         f"{html.escape(latest.get('created_at') or '')}</p>"
         f"<h1 class='display'>{html.escape(project_key)}</h1>"
         + stats
-        + "<div class='grid two'>"
+        + "<h2>unresolved issues &middot; grouped by file</h2>"
+        + truncation
+        + issue_blocks_html
+        + pr_section
+        + "<div class='grid two' style='margin-top:30px'>"
         f"<div class='card'><h2 class='first'>new coverage trend</h2>"
         f"{_trend_svg(coverage_points, 'new coverage %', 'cov')}</div>"
         f"<div class='card'><h2 class='first'>unresolved issue trend</h2>"
         f"{_trend_svg(issue_points, 'issues', 'iss')}</div>"
         "</div>"
-        + "<h2>unresolved issues &middot; file, line &amp; code</h2>"
-        f"<div class='card'>{issue_blocks_html}</div>"
-        + pr_section
         + "<h2>latest measures</h2>"
         f"<div class='chips'>{chips_html}</div>"
         + "<h2>latest issue types</h2>"
@@ -504,10 +556,11 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         f"<tbody>{rows}</tbody></table></div>"
         "<p class='muted mono' style='margin-top:26px'><a href='/'>&larr; overview</a></p>"
     )
-    return _layout(project_key, body)
+    return _layout(project_key, body, nav=nav, updated=latest.get("created_at"))
 
 
 def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
+    nav = _nav(store)
     snapshot = store.latest_pr(repo, number)
     if snapshot is None:
         body = (
@@ -516,8 +569,9 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
             "<div class='card empty'>No report recorded for this pull request yet. Run "
             f"<span class='mono'>sak report --repo {html.escape(repo)} --pr {number}</span>.</div>"
         )
-        return _layout(f"{repo} #{number}", body)
-    blocks = "".join(_issue_block(issue) for issue in snapshot["issues"])
+        return _layout(f"{repo} #{number}", body, nav=nav)
+    nav = _nav(store, current=snapshot.get("project_key"))
+    blocks = _issue_groups_html(snapshot["issues"], open_first=2)
     counts = snapshot.get("by_type_json") or "{}"
     try:
         type_chips = "".join(
@@ -552,25 +606,60 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
         body += f"<div class='chips'>{type_chips}</div>"
     blocks_html = blocks or "<p class='empty'>no issues recorded</p>"
     body += (
-        "<h2>issues</h2><div class='card'>"
-        f"{blocks_html}</div>"
+        "<h2>issues &middot; grouped by file</h2>"
+        f"{blocks_html}"
         "<p class='muted mono' style='margin-top:26px'><a href='/'>&larr; overview</a></p>"
     )
-    return _layout(f"{repo} #{number}", body)
+    return _layout(
+        f"{repo} #{number}", body, nav=nav, updated=snapshot.get("created_at")
+    )
+
+
+def _severity_pill(severity: str | None) -> str:
+    value = (severity or "INFO").upper()
+    css = f"sev-{value}" if value in SEVERITY_ORDER else "sev-INFO"
+    return f"<span class='pill sev {css}'>{html.escape(value)}</span>"
 
 
 def _issue_block(issue: dict[str, Any]) -> str:
-    location = issue.get("component") or ""
-    if issue.get("line"):
-        location += f":{issue['line']}"
+    line = issue.get("line")
     header = (
-        f"<p><span class='where'>{html.escape(location)}</span> "
-        f"<span class='pill neutral'>{html.escape(issue.get('severity') or '')}</span> "
-        f"<span class='pill neutral'>{html.escape(issue.get('type') or '')}</span></p>"
+        "<p class='head'>"
+        f"{_severity_pill(issue.get('severity'))}"
+        f"<span class='pill neutral'>{html.escape(issue.get('type') or '')}</span>"
+        f"<span class='where'>{html.escape(str(line)) if line else ''}</span>"
+        "</p>"
         f"<p class='meta'><span class='mono dim'>{html.escape(issue.get('rule') or '')}</span> "
         f"&middot; {html.escape(issue.get('message') or '')}</p>"
     )
     return f"<div class='issue'>{header}{_snippet_html(issue.get('snippet_json'))}</div>"
+
+
+def _issue_groups_html(issues: list[dict[str, Any]], open_first: int = 1) -> str:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for issue in issues:
+        groups.setdefault(issue.get("component") or "unknown", []).append(issue)
+    ordered = sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
+    parts = []
+    for index, (component, items) in enumerate(ordered):
+        items = sorted(items, key=lambda issue: issue.get("line") or 0)
+        counts: dict[str, int] = {}
+        for issue in items:
+            kind = issue.get("type") or "OTHER"
+            counts[kind] = counts.get(kind, 0) + 1
+        breakdown = " &middot; ".join(
+            f"{html.escape(kind)} {count}" for kind, count in sorted(counts.items())
+        )
+        open_attr = " open" if index < open_first else ""
+        parts.append(
+            f"<details{open_attr}><summary>"
+            f"<span class='summary-file'>{html.escape(component)}</span>"
+            f"<span class='summary-count'>{len(items)} issue"
+            f"{'' if len(items) == 1 else 's'} &middot; {breakdown}</span></summary>"
+            f"<div class='detail-body'>{''.join(_issue_block(i) for i in items)}</div>"
+            "</details>"
+        )
+    return "".join(parts)
 
 
 def _snippet_html(raw: Any) -> str:

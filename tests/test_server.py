@@ -42,6 +42,8 @@ def test_index_and_security_headers(dashboard):
     status, headers, body = _get(base, "/")
     assert status == 200
     assert "proj" in body
+    assert "/project/proj" in body  # global project navigation
+    assert "<meta http-equiv='refresh'" not in body  # no auto-reload jump
     csp = headers["Content-Security-Policy"]
     assert csp.startswith("default-src 'self'")
     assert "style-src 'self' 'unsafe-inline'" in csp
@@ -79,6 +81,7 @@ def test_project_page_with_trend(dashboard):
     assert "new coverage trend" in body
     assert "84.0" in body
     assert "unresolved issues" in body
+    assert "<details" in body  # issues grouped by file, collapsible
     assert "const unused = compute()" in body
 
 
