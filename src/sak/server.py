@@ -172,8 +172,15 @@ h2.first { margin-top: 26px; }
 .filters a.filter { font: 12px var(--mono); color: var(--muted); padding: 4px 8px; border-radius: 8px; }
 .filters a.filter:hover { background: rgba(255, 255, 255, .06); color: #fff; }
 .filters a.filter.active { background: rgba(50, 121, 249, .16); color: #fff; }
+table.issues {
+  width: 100%; min-width: 860px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
 table.issues td { vertical-align: top; }
-td.trunc { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+td.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+td.wrap { overflow-wrap: anywhere; }
 .pager {
   display: flex; align-items: center; gap: 14px;
   padding: 12px 14px; border-top: 1px solid var(--line-soft);
@@ -775,7 +782,7 @@ def _issue_row(
         "<tr>"
         f"<td>{_severity_pill(issue.get('severity'))}</td>"
         f"<td><span class='pill neutral'>{html.escape(issue.get('type') or '')}</span></td>"
-        f"<td>{file_cell}</td>"
+        f"<td class='wrap'>{file_cell}</td>"
         f"<td class='mono dim'>{html.escape(issue.get('rule') or '')}</td>"
         f"<td class='trunc' title='{message}'>{message}</td>"
         f"<td class='num'>{sonar_cell}</td>"
@@ -908,6 +915,10 @@ def _issues_section(
         + note
         + "<div class='tablewrap'><table class='issues'>"
         "<caption class='sr-only'>Unresolved issues</caption>"
+        "<colgroup>"
+        "<col style='width:104px'><col style='width:128px'><col style='width:34%'>"
+        "<col style='width:17%'><col><col style='width:44px'>"
+        "</colgroup>"
         + header
         + f"<tbody>{rows or '<tr><td colspan=6 class=empty>no issues match these filters</td></tr>'}</tbody></table></div>"
         + _pager(total, page_no, pages, base_path, filters)
@@ -1045,12 +1056,16 @@ def _project_page(
         filters=query,
         server_total=total_issues,
     )
-    distributions = (
+    charts = (
         "<div class='grid two'>"
-        "<div class='card'><h2 class='first'>by severity</h2>"
+        "<div class='card'><h2 class='first'>issues by severity</h2>"
         f"{_distribution_html(severity_counts, SEVERITY_COLORS)}</div>"
-        "<div class='card'><h2 class='first'>by type</h2>"
+        "<div class='card'><h2 class='first'>issues by type</h2>"
         f"{_distribution_html(type_counts, TYPE_COLORS)}</div>"
+        "<div class='card'><h2 class='first'>new coverage trend</h2>"
+        f"{_trend_svg(coverage_points, 'new coverage %', 'cov')}</div>"
+        "<div class='card'><h2 class='first'>unresolved issue trend</h2>"
+        f"{_trend_svg(issue_points, 'issues', 'iss')}</div>"
         "</div>"
     )
     host = (latest.get("host") or "").rstrip("/")
@@ -1066,16 +1081,10 @@ def _project_page(
         f"{_rel_time(latest.get('created_at'))}{sonar_link}</p>"
         f"<h1 class='display'>{html.escape(project_key)}</h1>"
         + kpis
-        + distributions
+        + charts
         + "<h2>unresolved issues</h2>"
         + issues_html
         + pr_section
-        + "<div class='grid two' style='margin-top:30px'>"
-        f"<div class='card'><h2 class='first'>new coverage trend</h2>"
-        f"{_trend_svg(coverage_points, 'new coverage %', 'cov')}</div>"
-        f"<div class='card'><h2 class='first'>unresolved issue trend</h2>"
-        f"{_trend_svg(issue_points, 'issues', 'iss')}</div>"
-        "</div>"
         + "<h2>latest measures</h2>"
         f"<div class='chips'>{chips_html}</div>"
         + "<h2>snapshots</h2>"

@@ -100,6 +100,16 @@ def test_semantics_breadcrumbs_and_sorting(dashboard):
     assert "aria-label='Breadcrumb'" in pr_body
 
 
+def test_table_columns_and_chart_order(dashboard):
+    base, _ = dashboard
+    _, _, body = _get(base, "/project/proj")
+    assert "<colgroup>" in body  # fixed column widths, header stays aligned
+    assert "table-layout" in body
+    # statistics and charts sit above the issue table
+    assert body.index("issues by severity") < body.index("class='issues'")
+    assert body.index("unresolved issue trend") < body.index("class='issues'")
+
+
 def test_file_page_shows_code(dashboard):
     base, _ = dashboard
     status, _, body = _get(base, "/project/proj/file/src/p.ts")
