@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS ci_runs (
 );
 """
 
-_MAX_ISSUES_PER_SNAPSHOT = 100
+_MAX_ISSUES_PER_SNAPSHOT = 1000
 
 
 def _now() -> str:
@@ -263,6 +263,22 @@ class HistoryStore:
         row = self._conn.execute(
             "SELECT * FROM snapshots WHERE project_key = ? ORDER BY id DESC LIMIT 1",
             (project_key,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def snapshot_by_id(self, snapshot_id: int) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM snapshots WHERE id = ?", (int(snapshot_id),)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def previous(
+        self, project_key: str, before_id: int
+    ) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM snapshots WHERE project_key = ? AND id < ?"
+            " ORDER BY id DESC LIMIT 1",
+            (project_key, before_id),
         ).fetchone()
         return dict(row) if row else None
 

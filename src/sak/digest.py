@@ -102,7 +102,7 @@ def build_report(
     pr_number: int,
     project_key: str | None = None,
     cfg: dict[str, Any] | None = None,
-    issue_limit: int = 50,
+    issue_limit: int = 200,
     repo_path: str | None = None,
 ) -> tuple[dict[str, Any], int]:
     cfg = cfg or load_config()
@@ -269,7 +269,7 @@ def build_project(
         return (
             sonar.quality_gate(project_key, branch=target),
             sonar.measures(project_key, DEFAULT_METRICS, branch=target),
-            sonar.issues(project_key, branch=target, limit=50),
+            sonar.issues(project_key, branch=target, limit=1000),
             stats,
         )
 

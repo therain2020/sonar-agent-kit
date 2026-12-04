@@ -81,10 +81,18 @@ def test_project_page_with_trend(dashboard):
     assert "new coverage trend" in body
     assert "84.0" in body
     assert "unresolved issues" in body
-    assert "<details" in body  # issues grouped by file, collapsible
-    assert "const unused = compute()" in body
+    assert "class='issues'" in body  # issues rendered as a table
+    assert "/project/proj/file/src/p.ts" in body  # drilldown link
     assert "by severity" in body and "by type" in body
     assert "code smells" in body  # KPI tiles from facets
+
+
+def test_file_page_shows_code(dashboard):
+    base, _ = dashboard
+    status, _, body = _get(base, "/project/proj/file/src/p.ts")
+    assert status == 200
+    assert "const unused = compute()" in body
+    assert "class='hit'" in body
 
 
 def test_pr_page_lists_issues_with_code(dashboard):
@@ -93,8 +101,12 @@ def test_pr_page_lists_issues_with_code(dashboard):
     assert status == 200
     assert "python:S1" in body
     assert "pass" in body
-    assert "db.execute(payload[&#x27;sql&#x27;])" in body
-    assert "class='hit'" in body
+    assert "class='issues'" in body
+    # the code snippet lives on the per-file drilldown page (snapshot-scoped)
+    status, _, file_body = _get(base, "/project/proj/file/src/a.py?snap=1")
+    assert status == 200
+    assert "db.execute(payload[&#x27;sql&#x27;])" in file_body
+    assert "class='hit'" in file_body
 
 
 def test_unknown_routes_404(dashboard):
@@ -110,3 +122,67 @@ def test_healthz(dashboard):
     status, _, body = _get(base, "/healthz")
     assert status == 200
     assert body == "ok"
+
+
+def _start_server():
+    httpd = create_server(0, config.history_path())
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+def _bulk_snapshot(total, gate="ERROR"):
+    items = [
+        {
+            "key": f"k{index}",
+            "rule": "python:S1",
+            "severity": "CRITICAL" if index % 2 else "MINOR",
+            "type": "BUG" if index % 2 else "CODE_SMELL",
+            "component": f"src/f{index % 5}.py",
+            "line": index,
+            "message": f"msg {index}",
+        }
+        for index in range(1, total + 1)
+    ]
+    return {
+        "generated_at": "2026-12-04T10:00:00Z",
+        "host": "https://sonar.internal",
+        "project_key": "big",
+        "branch": "main",
+        "gate": {"status": gate, "conditions": []},
+        "measures": {},
+        "unresolved_issues": total,
+        "by_type": {"BUG": (total + 1) // 2, "CODE_SMELL": total // 2},
+        "items": items,
+        "stats": {
+            "total": total,
+            "by_type": {"BUG": (total + 1) // 2, "CODE_SMELL": total // 2},
+            "by_severity": {"CRITICAL": (total + 1) // 2, "MINOR": total // 2},
+        },
+        "degraded": False,
+    }
+
+
+def test_pagination_filters_and_delta(sak_env):
+    with HistoryStore() as store:
+        store.record_project(_bulk_snapshot(40))  # older snapshot
+        store.record_project(_bulk_snapshot(30))  # latest snapshot
+    httpd, base = _start_server()
+    try:
+        status, _, body = _get(base, "/project/big")
+        assert status == 200
+        assert "unresolved issues" in body
+        assert "of 30" in body
+        assert "-10 vs previous snapshot" in body
+
+        _, _, page_two = _get(base, "/project/big?page=2")
+        assert "of 30" in page_two
+        assert "prev" in page_two
+
+        _, _, filtered = _get(base, "/project/big?sev=CRITICAL")
+        assert "of 15" in filtered
+
+        _, _, searched = _get(base, "/project/big?q=f1.py")
+        assert "of 6" in searched
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

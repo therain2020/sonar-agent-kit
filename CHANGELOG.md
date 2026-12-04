@@ -29,10 +29,11 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
   validation (PR head commit / branch) and `git checkout` hints on mismatch.
 - Local SQLite history store (metadata plus bounded snippets) with
   `--no-cache` opt-out.
-- Dashboard project pages list the unresolved issues (top 50) grouped by
-  file in collapsible sections with code snippets and the highlighted line;
-  the overview lists pull request reports. No auto-refresh; a global project
-  navigation sits in the header.
+- Dashboard shows the complete issue set per snapshot (no sampling):
+  server-side pagination (25/page), severity/type/search filters, per-file
+  drilldown pages with the highlighted code, KPI deltas against the previous
+  snapshot, portfolio totals across projects, and a print stylesheet. No
+  auto-refresh; a global project navigation sits in the header.
 - Reporting KPIs: exact issue counts by type and severity come from Sonar
   facets (`sak.project/1` and `sak.report/1` now carry `stats`), rendered as
   KPI tiles plus distribution bars with percentages.

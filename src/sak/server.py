@@ -15,7 +15,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import __version__
 from .history import HistoryStore
@@ -143,6 +143,41 @@ h2.first { margin-top: 26px; }
 }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .legend b { color: var(--text); font-weight: 500; }
+.delta { font: 11.5px var(--mono); margin-top: 6px; }
+.delta.up { color: var(--bad); } .delta.down { color: var(--ok); } .delta.flat { color: var(--muted); }
+.filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line-soft);
+}
+.filters input[type=text] {
+  background: #0d0f13; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--text); font: 13px var(--mono); padding: 7px 12px; min-width: 260px;
+}
+.filters button {
+  background: rgba(50, 121, 249, .16); border: 1px solid rgba(50, 121, 249, .4);
+  color: #fff; border-radius: 10px; font: 500 12.5px var(--sans);
+  padding: 7px 14px; cursor: pointer;
+}
+.filters .spacer, .pager .spacer { flex: 1; }
+.filters a.filter { font: 12px var(--mono); color: var(--muted); padding: 4px 8px; border-radius: 8px; }
+.filters a.filter:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+.filters a.filter.active { background: rgba(50, 121, 249, .16); color: #fff; }
+table.issues td { vertical-align: top; }
+td.trunc { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.pager {
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 14px; border-top: 1px solid var(--line-soft);
+  font: 12px var(--mono); color: var(--muted);
+}
+.pager a { padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); }
+.pager a:hover { background: rgba(255, 255, 255, .06); }
+.pager .off { opacity: .35; }
+@media print {
+  html, body { background: #fff !important; color: #111 !important; }
+  header.top, nav, .filters, .pager, footer { display: none !important; }
+  .card, details, table, pre.code { border-color: #d0d7de !important; background: #fff !important; }
+  a { color: #111 !important; }
+}
 .pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px;
   border-radius: var(--pill); border: 1px solid transparent;
@@ -161,24 +196,6 @@ h2.first { margin-top: 26px; }
 .sev-MAJOR { color: var(--warn); background: rgba(253, 214, 99, .10); border-color: rgba(253, 214, 99, .26); }
 .sev-MINOR { color: var(--blue-soft); background: rgba(138, 180, 248, .10); border-color: rgba(138, 180, 248, .24); }
 .sev-INFO { color: var(--muted); background: rgba(255, 255, 255, .05); border-color: var(--line); }
-details {
-  border: 1px solid var(--line); border-radius: 14px; margin: 12px 0;
-  background: rgba(255, 255, 255, .02); overflow: hidden;
-}
-details > summary {
-  cursor: pointer; list-style: none; padding: 12px 16px;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-}
-details > summary::-webkit-details-marker { display: none; }
-details > summary:hover { background: rgba(255, 255, 255, .035); }
-details[open] > summary { border-bottom: 1px solid var(--line); }
-details .detail-body { padding: 4px 16px 6px; }
-.summary-file { font-family: var(--mono); font-size: 13px; }
-.summary-count { color: var(--muted); font: 12px var(--mono); white-space: nowrap; }
-.notice {
-  font: 12px/1.7 var(--mono); color: var(--muted);
-  border-left: 2px solid var(--blue); padding-left: 12px; margin: 14px 0;
-}
 table { width: 100%; border-collapse: collapse; }
 th {
   text-align: left; font: 11px/1.2 var(--mono); letter-spacing: .14em;
@@ -250,11 +267,11 @@ def _make_handler(store_path: Path) -> type[BaseHTTPRequestHandler]:
         server_version = f"sak-dashboard/{__version__}"
 
         def do_GET(self) -> None:
-            segments = [
-                unquote(part) for part in urlsplit(self.path).path.strip("/").split("/") if part
-            ]
+            parts = urlsplit(self.path)
+            segments = [unquote(part) for part in parts.path.strip("/").split("/") if part]
+            query = {key: value[0] for key, value in parse_qs(parts.query).items()}
             try:
-                status, content_type, body = _route(store_path, segments)
+                status, content_type, body = _route(store_path, segments, query)
             except Exception as exc:  # keep the dashboard alive on bad data
                 status, content_type, body = (
                     500,
@@ -275,7 +292,9 @@ def _make_handler(store_path: Path) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def _route(store_path: Path, segments: list[str]) -> tuple[int, str, bytes]:
+def _route(
+    store_path: Path, segments: list[str], query: dict[str, str]
+) -> tuple[int, str, bytes]:
     if not segments:
         with HistoryStore(store_path) as store:
             return 200, "text/html; charset=utf-8", _index_page(store).encode()
@@ -286,7 +305,13 @@ def _route(store_path: Path, segments: list[str]) -> tuple[int, str, bytes]:
         return _route_api(store_path, rest)
     if head == "project" and len(rest) == 1:
         with HistoryStore(store_path) as store:
-            return 200, "text/html; charset=utf-8", _project_page(store, rest[0]).encode()
+            page = _project_page(store, rest[0], query)
+        return 200, "text/html; charset=utf-8", page.encode()
+    if head == "project" and len(rest) >= 3 and rest[1] == "file":
+        component = "/".join(rest[2:])
+        with HistoryStore(store_path) as store:
+            page = _file_page(store, rest[0], component, query)
+        return 200, "text/html; charset=utf-8", page.encode()
     if head == "pr" and len(rest) == 3:
         repo = f"{rest[0]}/{rest[1]}"
         try:
@@ -294,7 +319,8 @@ def _route(store_path: Path, segments: list[str]) -> tuple[int, str, bytes]:
         except ValueError:
             return 400, "text/plain; charset=utf-8", b"bad pull request number"
         with HistoryStore(store_path) as store:
-            return 200, "text/html; charset=utf-8", _pr_page(store, repo, number).encode()
+            page = _pr_page(store, repo, number, query)
+        return 200, "text/html; charset=utf-8", page.encode()
     return 404, "text/plain; charset=utf-8", b"not found"
 
 
@@ -392,14 +418,32 @@ def _index_page(store: HistoryStore) -> str:
         return _layout("overview", body, nav=nav)
 
     failing = sum(1 for project in projects if project.get("gate_status") == "ERROR")
+    portfolio = {"total": 0, "by_type": {}, "by_severity": {}}
+    for project in projects:
+        row = store.latest(project["project_key"])
+        if not row:
+            continue
+        snapshot_stats = json.loads(row.get("stats_json") or "{}")
+        portfolio["total"] += int(
+            snapshot_stats.get("total") or row.get("issues_total") or 0
+        )
+        for field in ("by_type", "by_severity"):
+            for name, count in (snapshot_stats.get(field) or {}).items():
+                bucket = portfolio[field]
+                bucket[str(name)] = bucket.get(str(name), 0) + int(count or 0)
     stats = (
-        "<div class='grid'>"
-        f"<div class='card stat'><div class='value'>{len(projects)}</div>"
-        "<div class='label eyebrow'>projects tracked</div></div>"
-        f"<div class='card stat'><div class='value'>{store.snapshot_count()}</div>"
-        "<div class='label eyebrow'>snapshots recorded</div></div>"
-        f"<div class='card stat'><div class='value'>{failing}<small> failing</small></div>"
-        "<div class='label eyebrow'>gates in error</div></div>"
+        "<div class='kpi'>"
+        + _kpi(portfolio["total"], "unresolved across projects")
+        + _kpi(portfolio["by_type"].get("BUG", 0), "bugs")
+        + _kpi(portfolio["by_type"].get("VULNERABILITY", 0), "vulnerabilities")
+        + _kpi(portfolio["by_type"].get("CODE_SMELL", 0), "code smells")
+        + _kpi(len(projects), f"projects · {failing} gate error")
+        + "</div>"
+        + "<div class='grid two'>"
+        "<div class='card'><h2 class='first'>by severity</h2>"
+        f"{_distribution_html(portfolio['by_severity'], SEVERITY_COLORS)}</div>"
+        "<div class='card'><h2 class='first'>by type</h2>"
+        f"{_distribution_html(portfolio['by_type'], TYPE_COLORS)}</div>"
         "</div>"
     )
     rows = "".join(
@@ -460,7 +504,211 @@ def _index_page(store: HistoryStore) -> str:
     return _layout("overview", body, nav=nav)
 
 
-def _project_page(store: HistoryStore, project_key: str) -> str:
+PAGE_SIZE = 25
+
+
+def _count_attr(issues: list[dict[str, Any]], field: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for issue in issues:
+        value = str(issue.get(field) or "").upper()
+        if value:
+            counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
+def _filter_link(
+    base_path: str, params: dict[str, str], label: str, active: bool
+) -> str:
+    clean = {key: value for key, value in params.items() if value}
+    url = base_path + ("?" + urlencode(clean) if clean else "")
+    css = " active" if active else ""
+    return f"<a class='filter{css}' href='{html.escape(url)}'>{html.escape(label)}</a>"
+
+
+def _filter_bar(
+    issues: list[dict[str, Any]], filters: dict[str, str], base_path: str
+) -> str:
+    q = filters.get("q") or ""
+    sev = (filters.get("sev") or "").upper()
+    typ = (filters.get("type") or "").upper()
+    parts = ["<div class='filters'>"]
+    hidden = ""
+    if sev:
+        hidden += f"<input type='hidden' name='sev' value='{html.escape(sev)}'>"
+    if typ:
+        hidden += f"<input type='hidden' name='type' value='{html.escape(typ)}'>"
+    parts.append(
+        f"<form method='get' action='{html.escape(base_path)}'>"
+        f"<input type='text' name='q' value='{html.escape(q)}' "
+        "placeholder='Search file, rule or message'>"
+        f"{hidden}<button>Search</button></form>"
+    )
+    sev_counts = _count_attr(issues, "severity")
+    for candidate in SEVERITY_ORDER:
+        count = sev_counts.get(candidate)
+        if count:
+            parts.append(
+                _filter_link(
+                    base_path,
+                    {"q": q, "sev": candidate, "type": typ},
+                    f"{candidate} {count}",
+                    active=candidate == sev,
+                )
+            )
+    parts.append(
+        _filter_link(
+            base_path, {"q": q, "sev": "", "type": typ}, "all", active=not sev
+        )
+    )
+    parts.append("<span class='spacer'></span>")
+    type_counts = _count_attr(issues, "type")
+    for candidate, count in sorted(type_counts.items()):
+        parts.append(
+            _filter_link(
+                base_path,
+                {"q": q, "sev": sev, "type": candidate},
+                f"{candidate} {count}",
+                active=candidate == typ,
+            )
+        )
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def _pager(
+    total: int,
+    page_no: int,
+    pages: int,
+    base_path: str,
+    filters: dict[str, str],
+) -> str:
+    if total == 0:
+        return ""
+    start = (page_no - 1) * PAGE_SIZE + 1
+    end = min(total, page_no * PAGE_SIZE)
+
+    def link(target: int, label: str, disabled: bool) -> str:
+        params = {key: value for key, value in filters.items() if value}
+        params["page"] = str(target)
+        if disabled:
+            return f"<span class='off'>{label}</span>"
+        url = f"{base_path}?{urlencode(params)}"
+        return f"<a href='{html.escape(url)}'>{label}</a>"
+
+    return (
+        f"<div class='pager'><span>Showing {start}&ndash;{end} of {total}</span>"
+        "<span class='spacer'></span>"
+        f"{link(page_no - 1, 'prev', page_no <= 1)}"
+        f"{link(page_no + 1, 'next', page_no >= pages)}</div>"
+    )
+
+
+def _issue_row(
+    issue: dict[str, Any],
+    project_key: str,
+    host: str | None,
+    snapshot_id: int,
+) -> str:
+    component = issue.get("component") or ""
+    line = issue.get("line")
+    if project_key and component:
+        file_url = (
+            f"/project/{quote(project_key)}/file/{quote(component)}?snap={snapshot_id}"
+        )
+        file_cell = (
+            f"<a class='mono' href='{html.escape(file_url)}'>"
+            f"{html.escape(component)}</a>"
+        )
+    else:
+        file_cell = f"<span class='mono'>{html.escape(component)}</span>"
+    if line:
+        file_cell += f"<span class='mono dim'>:{line}</span>"
+    sonar_cell = ""
+    if host and issue.get("key") and project_key:
+        sonar_url = (
+            f"{host.rstrip('/')}/project/issues?id={quote(project_key)}"
+            f"&issues={quote(str(issue['key']))}"
+        )
+        sonar_cell = (
+            f"<a href='{html.escape(sonar_url)}' target='_blank' rel='noreferrer' "
+            "title='open in SonarQube'>&#8599;</a>"
+        )
+    message = html.escape(issue.get("message") or "")
+    return (
+        "<tr>"
+        f"<td>{_severity_pill(issue.get('severity'))}</td>"
+        f"<td><span class='pill neutral'>{html.escape(issue.get('type') or '')}</span></td>"
+        f"<td>{file_cell}</td>"
+        f"<td class='mono dim'>{html.escape(issue.get('rule') or '')}</td>"
+        f"<td class='trunc' title='{message}'>{message}</td>"
+        f"<td class='num'>{sonar_cell}</td>"
+        "</tr>"
+    )
+
+
+def _issues_section(
+    issues: list[dict[str, Any]],
+    *,
+    project_key: str,
+    host: str | None,
+    snapshot_id: int,
+    base_path: str,
+    filters: dict[str, str],
+) -> str:
+    severity = (filters.get("sev") or "").upper()
+    type_filter = (filters.get("type") or "").upper()
+    text = (filters.get("q") or "").strip().lower()
+    try:
+        page_no = max(1, int(filters.get("page") or 1))
+    except ValueError:
+        page_no = 1
+
+    selected = []
+    for issue in issues:
+        if severity and (issue.get("severity") or "").upper() != severity:
+            continue
+        if type_filter and (issue.get("type") or "").upper() != type_filter:
+            continue
+        if text:
+            haystack = " ".join(
+                str(issue.get(field) or "")
+                for field in ("component", "rule", "message")
+            ).lower()
+            if text not in haystack:
+                continue
+        selected.append(issue)
+    selected.sort(
+        key=lambda issue: (
+            SEVERITY_ORDER.index(issue.get("severity") or "INFO")
+            if (issue.get("severity") or "INFO") in SEVERITY_ORDER
+            else len(SEVERITY_ORDER),
+            issue.get("component") or "",
+            issue.get("line") or 0,
+        )
+    )
+    total = len(selected)
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    page_no = min(page_no, pages)
+    start = (page_no - 1) * PAGE_SIZE
+    rows = "".join(
+        _issue_row(issue, project_key, host, snapshot_id)
+        for issue in selected[start : start + PAGE_SIZE]
+    )
+    return (
+        "<div class='card' style='padding:0'>"
+        + _filter_bar(issues, filters, base_path)
+        + "<table class='issues'><thead><tr><th>severity</th><th>type</th>"
+        "<th>file &middot; line</th><th>rule</th><th>message</th><th></th></tr></thead>"
+        f"<tbody>{rows or '<tr><td colspan=6 class=empty>no issues match these filters</td></tr>'}</tbody></table>"
+        + _pager(total, page_no, pages, base_path, filters)
+        + "</div>"
+    )
+
+
+def _project_page(
+    store: HistoryStore, project_key: str, query: dict[str, str] | None = None
+) -> str:
+    query = query or {}
     nav = _nav(store, current=project_key)
     latest = store.latest(project_key)
     if latest is None:
@@ -547,25 +795,41 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         for name, value in measures.items()
     )
     chips_html = chips or "<span class='muted'>none</span>"
-    issues = store.issues_for(latest["id"])
-    issue_blocks_html = (
-        _issue_groups_html(issues)
-        or "<p class='empty'>No unresolved issues recorded in this snapshot.</p>"
-    )
-    truncation = (
-        f"<p class='notice'>Showing {len(issues)} of {total_issues} unresolved issues "
-        "recorded in this snapshot, grouped by file.</p>"
-        if total_issues > len(issues)
-        else ""
-    )
+    snapshot_issues = store.issues_for(latest["id"])
+    previous = store.previous(project_key, latest["id"])
+    prev_stats = json.loads(previous.get("stats_json") or "{}") if previous else {}
+    prev_types = {
+        str(key): int(value or 0)
+        for key, value in (prev_stats.get("by_type") or {}).items()
+    }
+
+    def delta(kind: str) -> str:
+        if not previous:
+            return ""
+        if kind == "total":
+            before = int(prev_stats.get("total") or previous.get("issues_total") or 0)
+            after = total_issues
+        else:
+            before = prev_types.get(kind, 0)
+            after = type_counts.get(kind, 0)
+        return _delta_html(after - before)
+
     kpis = (
         "<div class='kpi'>"
-        + _kpi(total_issues, "unresolved issues")
-        + _kpi(type_counts.get("BUG", 0), "bugs")
-        + _kpi(type_counts.get("VULNERABILITY", 0), "vulnerabilities")
-        + _kpi(type_counts.get("CODE_SMELL", 0), "code smells")
+        + _kpi(total_issues, "unresolved issues", delta("total"))
+        + _kpi(type_counts.get("BUG", 0), "bugs", delta("BUG"))
+        + _kpi(type_counts.get("VULNERABILITY", 0), "vulnerabilities", delta("VULNERABILITY"))
+        + _kpi(type_counts.get("CODE_SMELL", 0), "code smells", delta("CODE_SMELL"))
         + _kpi(len(history), "snapshots in history")
         + "</div>"
+    )
+    issues_html = _issues_section(
+        snapshot_issues,
+        project_key=project_key,
+        host=latest.get("host"),
+        snapshot_id=latest["id"],
+        base_path=f"/project/{quote(project_key)}",
+        filters=query,
     )
     distributions = (
         "<div class='grid two'>"
@@ -582,9 +846,8 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         f"<h1 class='display'>{html.escape(project_key)}</h1>"
         + kpis
         + distributions
-        + "<h2>unresolved issues &middot; grouped by file</h2>"
-        + truncation
-        + issue_blocks_html
+        + "<h2>unresolved issues</h2>"
+        + issues_html
         + pr_section
         + "<div class='grid two' style='margin-top:30px'>"
         f"<div class='card'><h2 class='first'>new coverage trend</h2>"
@@ -603,7 +866,10 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
     return _layout(project_key, body, nav=nav, updated=latest.get("created_at"))
 
 
-def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
+def _pr_page(
+    store: HistoryStore, repo: str, number: int, query: dict[str, str] | None = None
+) -> str:
+    query = query or {}
     nav = _nav(store)
     snapshot = store.latest_pr(repo, number)
     if snapshot is None:
@@ -623,7 +889,14 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
         str(key): int(value or 0)
         for key, value in (stats.get("by_severity") or {}).items()
     }
-    blocks = _issue_groups_html(snapshot["issues"], open_first=2)
+    issues_html = _issues_section(
+        snapshot["issues"],
+        project_key=snapshot.get("project_key") or "",
+        host=snapshot.get("host"),
+        snapshot_id=snapshot["id"],
+        base_path=f"/pr/{quote(repo)}/{number}",
+        filters=query,
+    )
     project_key = html.escape(snapshot.get("project_key") or "")
     project_link = (
         f" &middot; <a href='/project/{project_key}'>{project_key}</a>"
@@ -660,15 +933,58 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
             f"{_distribution_html(type_counts, TYPE_COLORS)}</div>"
             "</div>"
         )
-    blocks_html = blocks or "<p class='empty'>no issues recorded</p>"
     body += (
-        "<h2>issues &middot; grouped by file</h2>"
-        f"{blocks_html}"
+        "<h2>issues</h2>"
+        f"{issues_html}"
         "<p class='muted mono' style='margin-top:26px'><a href='/'>&larr; overview</a></p>"
     )
     return _layout(
         f"{repo} #{number}", body, nav=nav, updated=snapshot.get("created_at")
     )
+
+
+def _file_page(
+    store: HistoryStore,
+    project_key: str,
+    component: str,
+    query: dict[str, str] | None = None,
+) -> str:
+    query = query or {}
+    nav = _nav(store, current=project_key)
+    try:
+        snapshot_id = int(query.get("snap") or 0)
+    except ValueError:
+        snapshot_id = 0
+    snapshot = (
+        store.snapshot_by_id(snapshot_id)
+        if snapshot_id
+        else store.latest(project_key)
+    )
+    if snapshot is None or (snapshot.get("project_key") or "") != project_key:
+        body = (
+            f"<p class='eyebrow'>file</p><h1 class='display'>{html.escape(component)}</h1>"
+            "<div class='card empty'>No snapshot found for this file. "
+            "Run <span class='mono'>sak project</span> first.</div>"
+        )
+        return _layout(component, body, nav=nav)
+    issues = [
+        issue
+        for issue in store.issues_for(snapshot["id"])
+        if (issue.get("component") or "") == component
+    ]
+    blocks = "".join(_issue_block(issue) for issue in issues)
+    body = (
+        f"<p class='eyebrow'>file &middot; {len(issues)} issue"
+        f"{'' if len(issues) == 1 else 's'} &middot; "
+        f"{html.escape(snapshot.get('created_at') or '')}</p>"
+        f"<h1 class='display'>{html.escape(component)}</h1>"
+        f"<p class='mono dim'><a href='/project/{quote(project_key)}'>"
+        f"&larr; {html.escape(project_key)}</a></p>"
+        "<div class='card'>"
+        f"{blocks or '<p class=empty>no issues recorded for this file</p>'}"
+        "</div>"
+    )
+    return _layout(component, body, nav=nav, updated=snapshot.get("created_at"))
 
 
 def _severity_pill(severity: str | None) -> str:
@@ -691,38 +1007,19 @@ def _issue_block(issue: dict[str, Any]) -> str:
     return f"<div class='issue'>{header}{_snippet_html(issue.get('snippet_json'))}</div>"
 
 
-def _issue_groups_html(issues: list[dict[str, Any]], open_first: int = 1) -> str:
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for issue in issues:
-        groups.setdefault(issue.get("component") or "unknown", []).append(issue)
-    ordered = sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
-    parts = []
-    for index, (component, items) in enumerate(ordered):
-        items = sorted(items, key=lambda issue: issue.get("line") or 0)
-        counts: dict[str, int] = {}
-        for issue in items:
-            kind = issue.get("type") or "OTHER"
-            counts[kind] = counts.get(kind, 0) + 1
-        breakdown = " &middot; ".join(
-            f"{html.escape(kind)} {count}" for kind, count in sorted(counts.items())
-        )
-        open_attr = " open" if index < open_first else ""
-        parts.append(
-            f"<details{open_attr}><summary>"
-            f"<span class='summary-file'>{html.escape(component)}</span>"
-            f"<span class='summary-count'>{len(items)} issue"
-            f"{'' if len(items) == 1 else 's'} &middot; {breakdown}</span></summary>"
-            f"<div class='detail-body'>{''.join(_issue_block(i) for i in items)}</div>"
-            "</details>"
-        )
-    return "".join(parts)
-
-
-def _kpi(count: int, label: str) -> str:
+def _kpi(count: int, label: str, delta: str = "") -> str:
     return (
         f"<div class='card'><div class='num'>{count}</div>"
-        f"<div class='label eyebrow'>{html.escape(label)}</div></div>"
+        f"<div class='label eyebrow'>{html.escape(label)}</div>{delta}</div>"
     )
+
+
+def _delta_html(diff: int) -> str:
+    if diff == 0:
+        return "<div class='delta flat'>0 vs previous snapshot</div>"
+    css = "up" if diff > 0 else "down"
+    sign = "+" if diff > 0 else ""
+    return f"<div class='delta {css}'>{sign}{diff} vs previous snapshot</div>"
 
 
 def _distribution_html(counts: dict[str, int], colors: dict[str, str]) -> str:
