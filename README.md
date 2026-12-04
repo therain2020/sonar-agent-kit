@@ -1,5 +1,7 @@
 # sonar-agent-kit (`sak`)
 
+[![CI](https://github.com/therain2020/sonar-agent-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/therain2020/sonar-agent-kit/actions/workflows/ci.yml)
+
 Read-only local CLI that lets AI coding agents fetch SonarQube CI results and reports without the token ever leaving the developer machine.
 
 Status: `0.0.1` — M0–M3 complete: setup/auth/diagnostics, Sonar+GitHub data plane, local dashboard, security docs and wheel packaging.
