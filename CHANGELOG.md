@@ -37,6 +37,10 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
 - Reporting KPIs: exact issue counts by type and severity come from Sonar
   facets (`sak.project/1` and `sak.report/1` now carry `stats`), rendered as
   KPI tiles plus distribution bars with percentages.
+- Dashboard polish: breadcrumbs, sortable table headers, numbered pagination,
+  relative timestamps with full ISO tooltips, sticky headers, landmark and
+  table semantics for accessibility, SonarQube deep links, and a notice when
+  a snapshot holds fewer issues than the analysis reports.
 - `sak auth set` strips a UTF-8 BOM/whitespace picked up when piping tokens
   on Windows (found during real-environment testing).
 - `sak serve` — read-only dashboard on `127.0.0.1` with inline SVG trends,

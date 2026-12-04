@@ -87,6 +87,19 @@ def test_project_page_with_trend(dashboard):
     assert "code smells" in body  # KPI tiles from facets
 
 
+def test_semantics_breadcrumbs_and_sorting(dashboard):
+    base, _ = dashboard
+    _, _, body = _get(base, "/project/proj")
+    assert "<main>" in body
+    assert "aria-label='Breadcrumb'" in body
+    assert "scope='col'" in body
+    assert "<caption" in body
+    assert "?sort=" in body  # sortable headers
+    assert "<time datetime=" in body  # relative timestamps
+    _, _, pr_body = _get(base, "/pr/o/r/1")
+    assert "aria-label='Breadcrumb'" in pr_body
+
+
 def test_file_page_shows_code(dashboard):
     base, _ = dashboard
     status, _, body = _get(base, "/project/proj/file/src/p.ts")

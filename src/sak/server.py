@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 import json
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -111,6 +112,7 @@ h1.display {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 22px 24px;
+  overflow-x: auto;
 }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 26px 0; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
@@ -172,6 +174,34 @@ td.trunc { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-sp
 .pager a { padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); }
 .pager a:hover { background: rgba(255, 255, 255, .06); }
 .pager .off { opacity: .35; }
+main { display: block; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.crumbs {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  font: 12px var(--mono); color: var(--muted); margin: 20px 0 0;
+}
+.crumbs a { color: var(--muted); }
+.crumbs a:hover { color: #fff; }
+.crumbs .sep { color: var(--dim); }
+.tablewrap { overflow-x: auto; }
+table.issues thead th { position: sticky; top: 58px; background: #0f1115; z-index: 1; }
+th a { color: var(--muted); }
+th a:hover { color: #fff; }
+th .arrow { color: var(--blue-soft); margin-left: 4px; }
+th.num, td.num { text-align: right; }
+.pager .current {
+  padding: 3px 10px; border-radius: 8px;
+  background: rgba(50, 121, 249, .16); border: 1px solid rgba(50, 121, 249, .4);
+  color: #fff;
+}
+.notice {
+  font: 12px/1.7 var(--mono); color: var(--muted);
+  border-left: 2px solid var(--blue); padding-left: 12px; margin: 14px 0;
+}
 @media print {
   html, body { background: #fff !important; color: #111 !important; }
   header.top, nav, .filters, .pager, footer { display: none !important; }
@@ -349,7 +379,9 @@ def _route_api(store_path: Path, segments: list[str]) -> tuple[int, str, bytes]:
 # -- layout -------------------------------------------------------------
 
 
-def _layout(title: str, body: str, nav: str = "", updated: str = "") -> str:
+def _layout(
+    title: str, body: str, nav: str = "", updated: str = "", crumbs: str = ""
+) -> str:
     stamp = f" &middot; snapshot {html.escape(updated)}" if updated else ""
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -361,12 +393,47 @@ def _layout(title: str, body: str, nav: str = "", updated: str = "") -> str:
         "<small>sonar agent kit &middot; read-only dashboard</small></div>"
         f"<nav>{nav}</nav>"
         "</header>"
-        f"{body}"
+        f"<main>{crumbs}{body}</main>"
         f"<footer>sak {__version__} &middot; 127.0.0.1 only{stamp}"
         " &middot; populate with <code>sak report</code> / <code>sak project</code>"
         "</footer>"
         "</div></body></html>"
     )
+
+
+def _crumbs(items: list[tuple[str, str | None]]) -> str:
+    parts = []
+    for index, (label, href) in enumerate(items):
+        if index:
+            parts.append("<span class='sep'>/</span>")
+        if href:
+            parts.append(f"<a href='{html.escape(href)}'>{html.escape(label)}</a>")
+        else:
+            parts.append(f"<span>{html.escape(label)}</span>")
+    return f"<nav class='crumbs' aria-label='Breadcrumb'>{''.join(parts)}</nav>"
+
+
+def _rel_time(value: str | None) -> str:
+    if not value:
+        return ""
+    try:
+        moment = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
+    except ValueError:
+        return html.escape(value)
+    seconds = int((datetime.now(timezone.utc) - moment).total_seconds())
+    if seconds < 60:
+        label = "just now"
+    elif seconds < 3600:
+        label = f"{seconds // 60}m ago"
+    elif seconds < 86400:
+        label = f"{seconds // 3600}h ago"
+    elif seconds < 86400 * 30:
+        label = f"{seconds // 86400}d ago"
+    else:
+        label = moment.strftime("%Y-%m-%d")
+    return f"<time datetime='{html.escape(value)}' title='{html.escape(value)}'>{label}</time>"
 
 
 def _nav(store: HistoryStore, current: str | None = None) -> str:
@@ -456,7 +523,7 @@ def _index_page(store: HistoryStore) -> str:
             gate=_pill(project.get("gate_status")),
             issues=project.get("issues_total") or 0,
             verdict=_verdict_pill(project.get("verdict")),
-            when=html.escape(project.get("created_at") or ""),
+            when=_rel_time(project.get("created_at")),
         )
         for project in projects
     )
@@ -473,7 +540,7 @@ def _index_page(store: HistoryStore) -> str:
                 gate=_pill(pr.get("gate_status")),
                 issues=pr.get("issues_total") or 0,
                 verdict=_verdict_pill(pr.get("verdict")),
-                when=html.escape(pr.get("created_at") or ""),
+                when=_rel_time(pr.get("created_at")),
             )
             for pr in prs
         )
@@ -587,19 +654,47 @@ def _pager(
     start = (page_no - 1) * PAGE_SIZE + 1
     end = min(total, page_no * PAGE_SIZE)
 
-    def link(target: int, label: str, disabled: bool) -> str:
-        params = {key: value for key, value in filters.items() if value}
+    def link(target: int, label: str) -> str:
+        params = {
+            key: value
+            for key, value in filters.items()
+            if value and key not in ("page",)
+        }
         params["page"] = str(target)
-        if disabled:
-            return f"<span class='off'>{label}</span>"
         url = f"{base_path}?{urlencode(params)}"
-        return f"<a href='{html.escape(url)}'>{label}</a>"
+        return f"<a rel='{label}' href='{html.escape(url)}'>{label}</a>"
 
+    if pages <= 7:
+        numbers: list[int | None] = list(range(1, pages + 1))
+    else:
+        keep = sorted({1, pages, page_no - 1, page_no, page_no + 1})
+        numbers = []
+        last = 0
+        for number in keep:
+            if number < 1 or number > pages:
+                continue
+            if number - last > 1:
+                numbers.append(None)
+            numbers.append(number)
+            last = number
+    page_links = []
+    for number in numbers:
+        if number is None:
+            page_links.append("<span class='off'>&hellip;</span>")
+        elif number == page_no:
+            page_links.append(f"<span class='current' aria-current='page'>{number}</span>")
+        else:
+            page_links.append(link(number, str(number)))
+    prev_link = (
+        "<span class='off'>prev</span>" if page_no <= 1 else link(page_no - 1, "prev")
+    )
+    next_link = (
+        "<span class='off'>next</span>" if page_no >= pages else link(page_no + 1, "next")
+    )
     return (
         f"<div class='pager'><span>Showing {start}&ndash;{end} of {total}</span>"
         "<span class='spacer'></span>"
-        f"{link(page_no - 1, 'prev', page_no <= 1)}"
-        f"{link(page_no + 1, 'next', page_no >= pages)}</div>"
+        f"{prev_link}{''.join(page_links)}{next_link}</div>"
     )
 
 
@@ -646,6 +741,31 @@ def _issue_row(
     )
 
 
+def _sort_link(
+    label: str,
+    key: str,
+    sort: str,
+    direction: str,
+    base_path: str,
+    filters: dict[str, str],
+) -> str:
+    active = key == sort
+    next_dir = "desc" if active and direction == "asc" else "asc"
+    params = {
+        name: value
+        for name, value in filters.items()
+        if value and name not in ("sort", "dir", "page")
+    }
+    params["sort"] = key
+    params["dir"] = next_dir
+    url = f"{base_path}?{urlencode(params)}"
+    arrow = ""
+    if active:
+        arrow = "&#8593;" if direction == "asc" else "&#8595;"
+        arrow = f"<span class='arrow'>{arrow}</span>"
+    return f"<a href='{html.escape(url)}'>{label}{arrow}</a>"
+
+
 def _issues_section(
     issues: list[dict[str, Any]],
     *,
@@ -654,10 +774,15 @@ def _issues_section(
     snapshot_id: int,
     base_path: str,
     filters: dict[str, str],
+    server_total: int | None = None,
 ) -> str:
     severity = (filters.get("sev") or "").upper()
     type_filter = (filters.get("type") or "").upper()
     text = (filters.get("q") or "").strip().lower()
+    sort = (filters.get("sort") or "severity").lower()
+    if sort not in ("severity", "file", "line", "rule"):
+        sort = "severity"
+    direction = "desc" if (filters.get("dir") or "").lower() == "desc" else "asc"
     try:
         page_no = max(1, int(filters.get("page") or 1))
     except ValueError:
@@ -677,15 +802,22 @@ def _issues_section(
             if text not in haystack:
                 continue
         selected.append(issue)
-    selected.sort(
-        key=lambda issue: (
-            SEVERITY_ORDER.index(issue.get("severity") or "INFO")
-            if (issue.get("severity") or "INFO") in SEVERITY_ORDER
-            else len(SEVERITY_ORDER),
-            issue.get("component") or "",
-            issue.get("line") or 0,
-        )
-    )
+
+    def sort_key(issue: dict[str, Any]) -> Any:
+        if sort == "severity":
+            value = issue.get("severity") or "INFO"
+            return (
+                SEVERITY_ORDER.index(value)
+                if value in SEVERITY_ORDER
+                else len(SEVERITY_ORDER)
+            )
+        if sort == "file":
+            return (issue.get("component") or "", issue.get("line") or 0)
+        if sort == "line":
+            return issue.get("line") or 0
+        return issue.get("rule") or ""
+
+    selected.sort(key=sort_key, reverse=direction == "desc")
     total = len(selected)
     pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     page_no = min(page_no, pages)
@@ -694,12 +826,30 @@ def _issues_section(
         _issue_row(issue, project_key, host, snapshot_id)
         for issue in selected[start : start + PAGE_SIZE]
     )
+    note = ""
+    if server_total and server_total > len(issues):
+        note = (
+            f"<p class='notice'>The analysis reports {server_total} issues; "
+            f"this snapshot holds {len(issues)} of them.</p>"
+        )
+    header = (
+        "<thead><tr>"
+        f"<th scope='col'>{_sort_link('severity', 'severity', sort, direction, base_path, filters)}</th>"
+        "<th scope='col'>type</th>"
+        f"<th scope='col'>{_sort_link('file &middot; line', 'file', sort, direction, base_path, filters)}</th>"
+        f"<th scope='col'>{_sort_link('rule', 'rule', sort, direction, base_path, filters)}</th>"
+        "<th scope='col'>message</th>"
+        "<th scope='col'><span class='sr-only'>open in SonarQube</span></th>"
+        "</tr></thead>"
+    )
     return (
         "<div class='card' style='padding:0'>"
         + _filter_bar(issues, filters, base_path)
-        + "<table class='issues'><thead><tr><th>severity</th><th>type</th>"
-        "<th>file &middot; line</th><th>rule</th><th>message</th><th></th></tr></thead>"
-        f"<tbody>{rows or '<tr><td colspan=6 class=empty>no issues match these filters</td></tr>'}</tbody></table>"
+        + note
+        + "<div class='tablewrap'><table class='issues'>"
+        "<caption class='sr-only'>Unresolved issues</caption>"
+        + header
+        + f"<tbody>{rows or '<tr><td colspan=6 class=empty>no issues match these filters</td></tr>'}</tbody></table></div>"
         + _pager(total, page_no, pages, base_path, filters)
         + "</div>"
     )
@@ -747,7 +897,7 @@ def _project_page(
         issue_points.append(float(snapshot.get("issues_total") or 0))
 
     def when_cell(snapshot: dict[str, Any]) -> str:
-        when = html.escape(snapshot.get("created_at") or "")
+        when = _rel_time(snapshot.get("created_at"))
         repo = snapshot.get("repo")
         number = snapshot.get("pull_request")
         if repo and number:
@@ -779,7 +929,7 @@ def _project_page(
                 gate=_pill(pr.get("gate_status")),
                 issues=pr.get("issues_total") or 0,
                 verdict=_verdict_pill(pr.get("verdict")),
-                when=html.escape(pr.get("created_at") or ""),
+                when=_rel_time(pr.get("created_at")),
             )
             for pr in prs
         )
@@ -830,6 +980,7 @@ def _project_page(
         snapshot_id=latest["id"],
         base_path=f"/project/{quote(project_key)}",
         filters=query,
+        server_total=total_issues,
     )
     distributions = (
         "<div class='grid two'>"
@@ -839,10 +990,17 @@ def _project_page(
         f"{_distribution_html(type_counts, TYPE_COLORS)}</div>"
         "</div>"
     )
+    host = (latest.get("host") or "").rstrip("/")
+    sonar_link = (
+        f" &middot; <a href='{html.escape(host + '/dashboard?id=' + quote(project_key))}' "
+        "target='_blank' rel='noreferrer'>open in SonarQube &#8599;</a>"
+        if host
+        else ""
+    )
     body = (
         f"<p class='eyebrow'>project &middot; {_pill(latest.get('gate_status'))} &middot; "
         f"{html.escape(latest.get('branch') or 'default branch')} &middot; "
-        f"{html.escape(latest.get('created_at') or '')}</p>"
+        f"{_rel_time(latest.get('created_at'))}{sonar_link}</p>"
         f"<h1 class='display'>{html.escape(project_key)}</h1>"
         + kpis
         + distributions
@@ -863,7 +1021,14 @@ def _project_page(
         f"<tbody>{rows}</tbody></table></div>"
         "<p class='muted mono' style='margin-top:26px'><a href='/'>&larr; overview</a></p>"
     )
-    return _layout(project_key, body, nav=nav, updated=latest.get("created_at"))
+    crumbs = _crumbs([("Overview", "/"), (project_key, None)])
+    return _layout(
+        project_key,
+        body,
+        nav=nav,
+        updated=latest.get("created_at"),
+        crumbs=crumbs,
+    )
 
 
 def _pr_page(
@@ -896,6 +1061,7 @@ def _pr_page(
         snapshot_id=snapshot["id"],
         base_path=f"/pr/{quote(repo)}/{number}",
         filters=query,
+        server_total=int(stats.get("total") or snapshot.get("issues_total") or 0),
     )
     project_key = html.escape(snapshot.get("project_key") or "")
     project_link = (
@@ -905,7 +1071,7 @@ def _pr_page(
     )
     body = (
         "<p class='eyebrow'>pull request &middot; "
-        f"{html.escape(snapshot.get('created_at') or '')}{project_link}</p>"
+        f"{_rel_time(snapshot.get('created_at'))}{project_link}</p>"
         f"<h1 class='display'>{html.escape(repo)} <span class='dim'>#{number}</span></h1>"
         "<div class='grid'>"
         "<div class='card stat'><div class='value' style='font-size:20px'>"
@@ -938,8 +1104,18 @@ def _pr_page(
         f"{issues_html}"
         "<p class='muted mono' style='margin-top:26px'><a href='/'>&larr; overview</a></p>"
     )
+    crumb_items: list[tuple[str, str | None]] = [("Overview", "/")]
+    if snapshot.get("project_key"):
+        crumb_items.append(
+            (snapshot["project_key"], f"/project/{quote(snapshot['project_key'])}")
+        )
+    crumb_items.append((f"{repo} #{number}", None))
     return _layout(
-        f"{repo} #{number}", body, nav=nav, updated=snapshot.get("created_at")
+        f"{repo} #{number}",
+        body,
+        nav=nav,
+        updated=snapshot.get("created_at"),
+        crumbs=_crumbs(crumb_items),
     )
 
 
@@ -976,7 +1152,7 @@ def _file_page(
     body = (
         f"<p class='eyebrow'>file &middot; {len(issues)} issue"
         f"{'' if len(issues) == 1 else 's'} &middot; "
-        f"{html.escape(snapshot.get('created_at') or '')}</p>"
+        f"{_rel_time(snapshot.get('created_at'))}</p>"
         f"<h1 class='display'>{html.escape(component)}</h1>"
         f"<p class='mono dim'><a href='/project/{quote(project_key)}'>"
         f"&larr; {html.escape(project_key)}</a></p>"
@@ -984,7 +1160,20 @@ def _file_page(
         f"{blocks or '<p class=empty>no issues recorded for this file</p>'}"
         "</div>"
     )
-    return _layout(component, body, nav=nav, updated=snapshot.get("created_at"))
+    crumbs = _crumbs(
+        [
+            ("Overview", "/"),
+            (project_key, f"/project/{quote(project_key)}"),
+            (component, None),
+        ]
+    )
+    return _layout(
+        component,
+        body,
+        nav=nav,
+        updated=snapshot.get("created_at"),
+        crumbs=crumbs,
+    )
 
 
 def _severity_pill(severity: str | None) -> str:
