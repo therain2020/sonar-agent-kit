@@ -2,7 +2,7 @@
 
 Read-only local CLI that lets AI coding agents fetch SonarQube CI results and reports without the token ever leaving the developer machine.
 
-Status: `0.0.1` — M0–M3 complete: setup/auth/diagnostics, Sonar+GitHub data plane, local dashboard, security docs and wheel packaging (see `D:\GitHub\plans\sonar-agent-kit.md`).
+Status: `0.0.1` — M0–M3 complete: setup/auth/diagnostics, Sonar+GitHub data plane, local dashboard, security docs and wheel packaging.
 
 ## Security posture
 
@@ -108,8 +108,7 @@ python -m pytest           # 62 tests, mock Sonar + GitHub servers, no network
 python -m pip wheel . --no-deps --no-build-isolation -w dist
 ```
 
-Layout: `src/sak/` (core), `tests/`, `docs/`. Plans live at
-`D:\GitHub\plans\sonar-agent-kit.md`.
+Layout: `src/sak/` (core), `tests/`, `docs/`.
 
 ## License
 
