@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sonar-agent-kit"
+version = "0.0.1"
+description = "Read-only local CLI bridging AI coding agents to SonarQube CI results and reports"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+keywords = ["sonarqube", "cli", "ai-agents", "code-quality", "read-only"]
+dependencies = []
+
+[project.scripts]
+sak = "sak.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

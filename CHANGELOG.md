@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+## 0.0.1 - 2026-12-04
+
+Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
+
+### Added
+
+- `sak init` — interactive and `--non-interactive` setup wizard; persists host,
+  repo→project mapping, GitHub auth mode, and dashboard port.
+- `sak auth set|status|delete` — Sonar and GitHub tokens in the Windows
+  Credential Manager, masked status output, environment-variable fallback.
+- `sak audit [--json]` — endpoints, hosts, HTTP methods, dependencies, and
+  storage locations for security approval.
+- `sak doctor` — config, credential, `gh` availability, and Sonar reachability
+  checks.
+- `sak report --repo o/r --pr N [--json] [--full] [--no-cache]` — joint CI +
+  Sonar digest (`sak.report/1`) with verdict and exit codes `0`/`1`/`2`.
+- `sak project <key>` and `sak issues <key>` — quality gate, measures, and
+  unresolved issue views (`sak.project/1`, `sak.issues/1`).
+- Sonar client with capability probing and Community Edition fallbacks
+  (PR → project-wide → new-code filter → unresolved).
+- GitHub provider: PR head commit and commit check-runs, Sonar check pattern
+  matching (`*sonar*` by default).
+- Local SQLite history store (metadata only) with `--no-cache` opt-out.
+- `sak serve` — read-only dashboard on `127.0.0.1` with inline SVG trends,
+  CSP `default-src 'self'`, no JavaScript or external assets.
+- Documentation: `README.md`, `docs/SECURITY.md`, `docs/agent.md`, LICENSE
+  (Apache-2.0), CI test suite (pytest, no runtime dependencies).
