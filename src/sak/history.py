@@ -131,6 +131,7 @@ class HistoryStore:
 
     def record_project(self, project: dict[str, Any]) -> int:
         gate = project.get("gate") or {}
+        items = project.get("items") or []
         snapshot_id = self._insert_snapshot(
             created_at=project.get("generated_at") or _now(),
             host=project.get("host"),
@@ -142,10 +143,11 @@ class HistoryStore:
             gate_status=gate.get("status"),
             measures_json=json.dumps(project.get("measures") or {}, sort_keys=True),
             issues_total=int(project.get("unresolved_issues") or 0),
-            by_type={},
+            by_type=project.get("by_type") or {},
             degraded=bool(project.get("degraded")),
             verdict=None,
         )
+        self._insert_issues(snapshot_id, items)
         self._conn.commit()
         return snapshot_id
 
@@ -252,6 +254,16 @@ class HistoryStore:
             (project_key,),
         ).fetchone()
         return dict(row) if row else None
+
+    def issues_for(self, snapshot_id: int) -> list[dict[str, Any]]:
+        return [
+            dict(row)
+            for row in self._conn.execute(
+                "SELECT key, rule, severity, type, component, line, message, snippet_json"
+                " FROM issues WHERE snapshot_id = ? ORDER BY severity, component",
+                (snapshot_id,),
+            )
+        ]
 
     def latest_pr(self, repo: str, pull_request: int) -> dict[str, Any] | None:
         row = self._conn.execute(

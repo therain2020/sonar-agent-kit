@@ -13,6 +13,11 @@ def test_mask():
     assert credentials.mask("abc") == "****"
 
 
+def test_clean_token_strips_bom_and_whitespace():
+    assert credentials.clean_token(chr(0xFEFF) + "squ_abc  \r\n") == "squ_abc"
+    assert credentials.clean_token("  squ_abc") == "squ_abc"
+
+
 def test_roundtrip_and_delete():
     name = f"unittest-{os.getpid()}"
     try:

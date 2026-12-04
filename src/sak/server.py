@@ -461,6 +461,11 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
     )
     chips_html = chips or "<span class='muted'>none</span>"
     type_chips_html = type_chips or "<span class='muted'>none</span>"
+    issue_blocks = "".join(_issue_block(issue) for issue in store.issues_for(latest["id"]))
+    issue_blocks_html = (
+        issue_blocks
+        or "<p class='empty'>No unresolved issues recorded in this snapshot.</p>"
+    )
     stats = (
         "<div class='grid'>"
         "<div class='card stat'>"
@@ -486,6 +491,8 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         f"<div class='card'><h2 class='first'>unresolved issue trend</h2>"
         f"{_trend_svg(issue_points, 'issues', 'iss')}</div>"
         "</div>"
+        + "<h2>unresolved issues &middot; file, line &amp; code</h2>"
+        f"<div class='card'>{issue_blocks_html}</div>"
         + pr_section
         + "<h2>latest measures</h2>"
         f"<div class='chips'>{chips_html}</div>"

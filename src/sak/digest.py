@@ -236,6 +236,7 @@ def build_project(
     project_key: str,
     branch: str | None = None,
     cfg: dict[str, Any] | None = None,
+    repo_path: str | None = None,
 ) -> dict[str, Any]:
     cfg = cfg or load_config()
     sonar = make_sonar(cfg)
@@ -247,7 +248,7 @@ def build_project(
         return (
             sonar.quality_gate(project_key, branch=target),
             sonar.measures(project_key, DEFAULT_METRICS, branch=target),
-            sonar.issues(project_key, branch=target, limit=1),
+            sonar.issues(project_key, branch=target, limit=25),
         )
 
     try:
@@ -262,6 +263,17 @@ def build_project(
         else:
             raise
 
+    items = issues.get("items") or []
+    root = local.find_repo_root(repo_path) if repo_path else local.find_repo_root()
+    checkout = local.check_branch_checkout(root, None if degraded_reason else branch)
+    snippet_context = int((cfg.get("report") or {}).get("snippet_context") or 3)
+    if checkout.status in ("match", "unverified"):
+        for item in items:
+            window = local.snippet(
+                root, item.get("component") or "", item.get("line"), snippet_context
+            )
+            if window:
+                item["snippet"] = window
     return {
         "schema": PROJECT_SCHEMA,
         "generated_at": _now(),
@@ -272,6 +284,9 @@ def build_project(
         "gate": gate,
         "measures": measures,
         "unresolved_issues": int(issues.get("total") or 0),
+        "by_type": _count_by(items, "type"),
+        "items": items,
+        "local": checkout.as_dict(),
         "degraded": degraded_reason is not None,
         "degraded_reason": degraded_reason,
     }

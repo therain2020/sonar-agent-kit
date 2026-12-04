@@ -27,6 +27,11 @@ def mask(value: str) -> str:
     return "****" + value[-4:] if len(value) >= 8 else "****"
 
 
+def clean_token(value: str) -> str:
+    """Strip whitespace and a UTF-8 BOM picked up when piping tokens on Windows."""
+    return value.strip().lstrip("\ufeff").strip()
+
+
 def _target(name: str) -> str:
     return TARGET_PREFIX + name
 
@@ -143,7 +148,10 @@ def get_token(name: str) -> tuple[str | None, str]:
 
 
 def set_token(name: str, value: str) -> None:
-    _win_set(name, value)
+    cleaned = clean_token(value)
+    if not cleaned:
+        raise CredentialError("empty token")
+    _win_set(name, cleaned)
 
 
 def delete_token(name: str) -> bool:

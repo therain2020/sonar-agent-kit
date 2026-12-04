@@ -65,6 +65,28 @@ SAMPLE_PROJECT = {
     "gate": {"status": "ERROR", "conditions": []},
     "measures": {"new_coverage": "61.2", "coverage": "84.0"},
     "unresolved_issues": 7,
+    "by_type": {"CODE_SMELL": 1},
+    "items": [
+        {
+            "key": "p1",
+            "rule": "typescript:S1854",
+            "severity": "MAJOR",
+            "type": "CODE_SMELL",
+            "component": "src/p.ts",
+            "line": 5,
+            "message": "Remove this useless assignment",
+            "snippet": {
+                "from": 4,
+                "to": 6,
+                "line": 5,
+                "lines": [
+                    {"line": 4, "code": "const total = 0"},
+                    {"line": 5, "code": "const unused = compute()"},
+                    {"line": 6, "code": "return total"},
+                ],
+            },
+        }
+    ],
     "degraded": False,
 }
 
@@ -100,6 +122,9 @@ def test_record_project_measures(sak_env):
         assert latest["gate_status"] == "ERROR"
         assert '"new_coverage": "61.2"' in latest["measures_json"]
         assert latest["issues_total"] == 7
+        issues = store.issues_for(latest["id"])
+        assert issues[0]["rule"] == "typescript:S1854"
+        assert issues[0]["snippet_json"]
 
 
 def test_history_order_and_latest_project(sak_env):

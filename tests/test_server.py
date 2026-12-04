@@ -78,6 +78,8 @@ def test_project_page_with_trend(dashboard):
     assert status == 200
     assert "new coverage trend" in body
     assert "84.0" in body
+    assert "unresolved issues" in body
+    assert "const unused = compute()" in body
 
 
 def test_pr_page_lists_issues_with_code(dashboard):

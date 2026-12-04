@@ -14,6 +14,7 @@ from .credentials import (
     AUTH_MODES,
     ENV_VARS,
     CredentialError,
+    clean_token,
     delete_token,
     get_token,
     mask,
@@ -75,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     project = sub.add_parser("project", help="quality gate, metrics, and unresolved issue count")
     project.add_argument("key", help="Sonar project key")
     project.add_argument("--branch")
+    project.add_argument("--repo-path", help="local repository working copy for issue code context")
     project.add_argument("--json", action="store_true")
     project.add_argument("--no-cache", action="store_true", help="do not write a dashboard snapshot")
     project.set_defaults(func=cmd_project)
@@ -128,7 +130,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         auth_mode = args.github_auth or cfg["ci"]["auth"]
         port = args.port or cfg["dashboard"]["port"]
         repo_path = args.repo_path
-        token = sys.stdin.readline().strip() if args.token_stdin else None
+        token = clean_token(sys.stdin.readline()) if args.token_stdin else None
     else:
         if not sys.stdin.isatty():
             print(
@@ -181,9 +183,10 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_auth_set(args: argparse.Namespace) -> int:
     if sys.stdin.isatty():
-        value = getpass.getpass(f"{args.name} token: ").strip()
+        value = getpass.getpass(f"{args.name} token: ")
     else:
-        value = sys.stdin.readline().strip()
+        value = sys.stdin.readline()
+    value = clean_token(value)
     if not value:
         print("error: empty token", file=sys.stderr)
         return 2
@@ -249,7 +252,9 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 def cmd_project(args: argparse.Namespace) -> int:
     cfg = load_config()
-    data = build_project(args.key, branch=args.branch, cfg=cfg)
+    data = build_project(
+        args.key, branch=args.branch, cfg=cfg, repo_path=args.repo_path
+    )
     if args.json:
         print(json.dumps(data, indent=2, ensure_ascii=False))
     else:
