@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/therain2020/sonar-agent-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/therain2020/sonar-agent-kit/actions/workflows/ci.yml)
 
+> **Unofficial.** `sonar-agent-kit` is a community tool. It is not affiliated
+> with, sponsored by, or endorsed by SonarSource. "SonarQube" and "SonarCloud"
+> are trademarks of SonarSource S.A.
+
 Read-only local CLI that lets AI coding agents fetch SonarQube CI results and reports without the token ever leaving the developer machine.
 
 Status: `0.0.1` — M0–M3 complete: setup/auth/diagnostics, Sonar+GitHub data plane, local dashboard, security docs and wheel packaging.
@@ -29,6 +33,14 @@ Python 3.9+; no runtime dependencies.
 | Windows | Credential Manager (`ctypes`, no extra tools) | Full support |
 | Linux | libsecret via `secret-tool` (install `libsecret-tools`) | Full support; falls back to `SONAR_TOKEN`/`GITHUB_TOKEN` when `secret-tool` is missing |
 | macOS | None yet | Use the environment-variable fallback |
+
+Container image (published from the release tag):
+
+```bash
+docker run --rm ghcr.io/therain2020/sonar-agent-kit:0.0.1 --version
+docker run --rm -e SONAR_TOKEN -v "$PWD:/repo" -w /repo \
+  ghcr.io/therain2020/sonar-agent-kit:0.0.1 report --repo owner/name --pr 123
+```
 
 Linux quickstart:
 
