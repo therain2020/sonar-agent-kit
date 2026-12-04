@@ -83,7 +83,8 @@ dashboard's PR page.
 `sak serve` renders a read-only dashboard from the local history database
 (`%LOCALAPPDATA%\sonar-agent-kit\history.db`) populated by previous `report`
 and `project` runs. It binds to `127.0.0.1` only, serves no JavaScript or
-external assets, and sets `Content-Security-Policy: default-src 'self'`.
+external assets, and sets `Content-Security-Policy` with inline styles only
+(`style-src 'self' 'unsafe-inline'`, `script-src 'none'`).
 Pages: overview, per-project gate/measures/trends (inline SVG), per-PR issue
 list; JSON mirrors at `/api/projects`, `/api/project/<key>`,
 `/api/pr/<owner>/<repo>/<n>`.

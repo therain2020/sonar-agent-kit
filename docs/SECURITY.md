@@ -76,7 +76,8 @@ snapshot writes.
 - Binds to `127.0.0.1` only (configurable port, default 8765). Binding to any
   non-loopback host raises `ValueError`.
 - Serves server-rendered HTML with no JavaScript, no external CDN, and
-  `Content-Security-Policy: default-src 'self'`.
+  `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'`
+  (inline CSS only; scripts and all other sources are blocked).
 - Reads only the local SQLite history database; it never contacts the network
   and cannot mutate Sonar or GitHub state.
 

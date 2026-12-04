@@ -42,7 +42,10 @@ def test_index_and_security_headers(dashboard):
     status, headers, body = _get(base, "/")
     assert status == 200
     assert "proj" in body
-    assert headers["Content-Security-Policy"].startswith("default-src 'self'")
+    csp = headers["Content-Security-Policy"]
+    assert csp.startswith("default-src 'self'")
+    assert "style-src 'self' 'unsafe-inline'" in csp
+    assert "script-src 'none'" in csp
     assert headers["X-Content-Type-Options"] == "nosniff"
 
 
