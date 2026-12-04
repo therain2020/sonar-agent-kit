@@ -336,10 +336,42 @@ def _index_page(store: HistoryStore) -> str:
         )
         for project in projects
     )
+    prs = store.pull_requests()
+    if prs:
+        pr_rows = "".join(
+            "<tr><td><a href='/pr/{repo}/{number}'>#{number}</a></td>"
+            "<td class='mono'>{repo}</td><td class='mono dim'>{project}</td>"
+            "<td>{gate}</td><td class='num'>{issues}</td><td>{verdict}</td>"
+            "<td class='mono dim'>{when}</td></tr>".format(
+                repo=html.escape(pr.get("repo") or "—"),
+                number=pr.get("pull_request"),
+                project=html.escape(pr.get("project_key") or ""),
+                gate=_pill(pr.get("gate_status")),
+                issues=pr.get("issues_total") or 0,
+                verdict=_verdict_pill(pr.get("verdict")),
+                when=html.escape(pr.get("created_at") or ""),
+            )
+            for pr in prs
+        )
+        pr_section = (
+            "<h2>pull request reports &middot; file, line &amp; code</h2>"
+            "<div class='card' style='padding:6px 10px'><table>"
+            "<thead><tr><th>PR</th><th>repository</th><th>project</th><th>gate</th>"
+            "<th style='text-align:right'>issues</th><th>verdict</th><th>recorded</th></tr></thead>"
+            f"<tbody>{pr_rows}</tbody></table></div>"
+        )
+    else:
+        pr_section = (
+            "<h2>pull request reports &middot; file, line &amp; code</h2>"
+            "<div class='card empty'>No pull request reports yet. Run "
+            "<span class='mono'>sak report --repo owner/name --pr N</span>, "
+            "then click the pull request here to open its issues.</div>"
+        )
     body = (
         hero
         + stats
-        + "<h2>latest snapshots</h2>"
+        + pr_section
+        + "<h2>projects</h2>"
         + "<div class='card' style='padding:6px 10px'><table>"
         "<thead><tr><th>project</th><th>branch</th><th>gate</th>"
         "<th style='text-align:right'>unresolved</th><th>verdict</th><th>updated</th></tr></thead>"
@@ -375,11 +407,19 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
                 pass
         issue_points.append(float(snapshot.get("issues_total") or 0))
 
+    def when_cell(snapshot: dict[str, Any]) -> str:
+        when = html.escape(snapshot.get("created_at") or "")
+        repo = snapshot.get("repo")
+        number = snapshot.get("pull_request")
+        if repo and number:
+            return f"<a href='/pr/{html.escape(repo)}/{number}'>{when}</a>"
+        return when
+
     rows = "".join(
         "<tr><td class='mono dim'>{when}</td><td class='mono'>{branch}</td>"
         "<td>{gate}</td><td class='num'>{issues}</td>"
         "<td class='mono dim'>{degraded}</td></tr>".format(
-            when=html.escape(snapshot.get("created_at") or ""),
+            when=when_cell(snapshot),
             branch=html.escape(snapshot.get("branch") or "—"),
             gate=_pill(snapshot.get("gate_status")),
             issues=snapshot.get("issues_total") or 0,
@@ -387,6 +427,29 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         )
         for snapshot in reversed(history)
     )
+    prs = store.pull_requests(project_key)
+    pr_section = ""
+    if prs:
+        pr_rows = "".join(
+            "<tr><td><a href='/pr/{repo}/{number}'>#{number}</a></td>"
+            "<td class='mono'>{repo}</td><td>{gate}</td>"
+            "<td class='num'>{issues}</td><td>{verdict}</td>"
+            "<td class='mono dim'>{when}</td></tr>".format(
+                repo=html.escape(pr.get("repo") or "—"),
+                number=pr.get("pull_request"),
+                gate=_pill(pr.get("gate_status")),
+                issues=pr.get("issues_total") or 0,
+                verdict=_verdict_pill(pr.get("verdict")),
+                when=html.escape(pr.get("created_at") or ""),
+            )
+            for pr in prs
+        )
+        pr_section = (
+            "<h2>pull request reports</h2><div class='card' style='padding:6px 10px'><table>"
+            "<thead><tr><th>PR</th><th>repository</th><th>gate</th>"
+            "<th style='text-align:right'>issues</th><th>verdict</th><th>recorded</th>"
+            f"</tr></thead><tbody>{pr_rows}</tbody></table></div>"
+        )
     chips = "".join(
         f"<span class='chip'>{html.escape(str(name))} <span class='muted'>=</span> "
         f"{html.escape(str(value))}</span>"
@@ -423,6 +486,7 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         f"<div class='card'><h2 class='first'>unresolved issue trend</h2>"
         f"{_trend_svg(issue_points, 'issues', 'iss')}</div>"
         "</div>"
+        + pr_section
         + "<h2>latest measures</h2>"
         f"<div class='chips'>{chips_html}</div>"
         + "<h2>latest issue types</h2>"
@@ -455,9 +519,15 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
         )
     except (TypeError, ValueError):
         type_chips = ""
+    project_key = html.escape(snapshot.get("project_key") or "")
+    project_link = (
+        f" &middot; <a href='/project/{project_key}'>{project_key}</a>"
+        if project_key
+        else ""
+    )
     body = (
         "<p class='eyebrow'>pull request &middot; "
-        f"{html.escape(snapshot.get('created_at') or '')}</p>"
+        f"{html.escape(snapshot.get('created_at') or '')}{project_link}</p>"
         f"<h1 class='display'>{html.escape(repo)} <span class='dim'>#{number}</span></h1>"
         "<div class='grid'>"
         "<div class='card stat'><div class='value' style='font-size:20px'>"

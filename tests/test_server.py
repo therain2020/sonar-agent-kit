@@ -49,6 +49,21 @@ def test_index_and_security_headers(dashboard):
     assert headers["X-Content-Type-Options"] == "nosniff"
 
 
+def test_index_lists_pr_reports_and_links(dashboard):
+    base, _ = dashboard
+    status, _, body = _get(base, "/")
+    assert status == 200
+    assert "/pr/o/r/1" in body
+    assert "pull request reports" in body
+
+
+def test_project_page_links_to_pr(dashboard):
+    base, _ = dashboard
+    status, _, body = _get(base, "/project/proj")
+    assert status == 200
+    assert "/pr/o/r/1" in body
+
+
 def test_api_projects(dashboard):
     base, _ = dashboard
     status, _, body = _get(base, "/api/projects")

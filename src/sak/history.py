@@ -223,11 +223,28 @@ class HistoryStore:
 
     def history(self, project_key: str, limit: int = 100) -> list[dict[str, Any]]:
         rows = self._conn.execute(
-            "SELECT id, created_at, branch, gate_status, measures_json, issues_total, degraded"
+            "SELECT id, created_at, branch, gate_status, measures_json, issues_total,"
+            " degraded, repo, pull_request"
             " FROM snapshots WHERE project_key = ? ORDER BY id DESC LIMIT ?",
             (project_key, limit),
         ).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+    def pull_requests(self, project_key: str | None = None) -> list[dict[str, Any]]:
+        """Latest snapshot per recorded pull request, newest first."""
+        filter_clause = " AND s.project_key = ?" if project_key else ""
+        params: tuple[Any, ...] = (project_key,) if project_key else ()
+        rows = self._conn.execute(
+            "SELECT s.repo, s.pull_request, s.project_key, s.gate_status, s.issues_total,"
+            " s.verdict, s.created_at, s.degraded FROM snapshots s"
+            " WHERE s.pull_request IS NOT NULL AND s.id IN ("
+            "  SELECT MAX(id) FROM snapshots WHERE pull_request IS NOT NULL"
+            "  GROUP BY repo, pull_request)"
+            + filter_clause
+            + " ORDER BY s.id DESC LIMIT 50",
+            params,
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def latest(self, project_key: str) -> dict[str, Any] | None:
         row = self._conn.execute(

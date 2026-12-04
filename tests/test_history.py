@@ -115,6 +115,18 @@ def test_history_order_and_latest_project(sak_env):
         assert store.projects()[0]["gate_status"] == "OK"
 
 
+def test_pull_request_listing(sak_env):
+    with HistoryStore() as store:
+        store.record_report(SAMPLE_REPORT)
+        prs = store.pull_requests()
+        assert len(prs) == 1
+        assert prs[0]["repo"] == "o/r"
+        assert prs[0]["pull_request"] == 1
+        assert prs[0]["verdict"] == "pass"
+        assert store.pull_requests("proj")[0]["repo"] == "o/r"
+        assert store.pull_requests("other") == []
+
+
 def test_unknown_project_returns_none(sak_env):
     with HistoryStore() as store:
         assert store.latest("missing") is None
