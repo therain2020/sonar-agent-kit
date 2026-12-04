@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -73,6 +74,8 @@ def sak_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def git_repo(tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
     root = tmp_path / "repo"
     root.mkdir()
 
