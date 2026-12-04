@@ -20,9 +20,13 @@ Status: `0.0.1` — M0–M3 complete: setup/auth/diagnostics, Sonar+GitHub data 
 
 ## Install
 
-```powershell
-pip install .\dist\sak-0.0.1-py3-none-any.whl   # wheel from the shared drive / internal index
+```bash
+pip install sonar-agent-kit            # PyPI: https://pypi.org/project/sonar-agent-kit/
 ```
+
+Offline / air-gapped installs: download the wheel from the
+[releases page](https://github.com/therain2020/sonar-agent-kit/releases) and
+`pip install ./sonar_agent_kit-0.0.1-py3-none-any.whl`.
 
 Python 3.9+; no runtime dependencies.
 
@@ -46,7 +50,7 @@ Linux quickstart:
 
 ```bash
 sudo apt install libsecret-tools     # Debian/Ubuntu; needs a running secret service
-pip install ./dist/sonar_agent_kit-0.0.1-py3-none-any.whl
+pip install sonar-agent-kit
 sak init && sak auth set sonar && sak doctor
 ```
 
@@ -134,7 +138,7 @@ skill. Add `sak` to the agent's Bash allowlist (e.g. `Bash(sak:*)`).
 
 ```powershell
 pip install pytest
-python -m pytest           # 62 tests, mock Sonar + GitHub servers, no network
+python -m pytest           # 86 tests, mock Sonar + GitHub servers, no network
 python -m pip wheel . --no-deps --no-build-isolation -w dist
 ```
 
