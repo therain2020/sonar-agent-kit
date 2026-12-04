@@ -69,6 +69,15 @@ _STYLE = """
   --pill: 999px;
 }
 * { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .14); border-radius: 8px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .26); background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }
 html { background: var(--bg); }
 body {
   margin: 0;
@@ -112,7 +121,6 @@ h1.display {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 22px 24px;
-  overflow-x: auto;
 }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 26px 0; }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
@@ -188,7 +196,7 @@ main { display: block; }
 .crumbs a:hover { color: #fff; }
 .crumbs .sep { color: var(--dim); }
 .tablewrap { overflow-x: auto; }
-table.issues thead th { position: sticky; top: 58px; background: #0f1115; z-index: 1; }
+table.issues thead th { position: sticky; top: 64px; background: #0f1115; z-index: 1; }
 th a { color: var(--muted); }
 th a:hover { color: #fff; }
 th .arrow { color: var(--blue-soft); margin-left: 4px; }
@@ -546,10 +554,13 @@ def _index_page(store: HistoryStore) -> str:
         )
         pr_section = (
             "<h2>pull request reports &middot; file, line &amp; code</h2>"
-            "<div class='card' style='padding:6px 10px'><table>"
-            "<thead><tr><th>PR</th><th>repository</th><th>project</th><th>gate</th>"
-            "<th style='text-align:right'>issues</th><th>verdict</th><th>recorded</th></tr></thead>"
-            f"<tbody>{pr_rows}</tbody></table></div>"
+            "<div class='card' style='padding:6px 10px'><div class='tablewrap'><table>"
+            "<caption class='sr-only'>Pull request reports</caption>"
+            "<thead><tr><th scope='col'>PR</th><th scope='col'>repository</th>"
+            "<th scope='col'>project</th><th scope='col'>gate</th>"
+            "<th scope='col' style='text-align:right'>issues</th>"
+            "<th scope='col'>verdict</th><th scope='col'>recorded</th></tr></thead>"
+            f"<tbody>{pr_rows}</tbody></table></div></div>"
         )
     else:
         pr_section = (
@@ -563,10 +574,13 @@ def _index_page(store: HistoryStore) -> str:
         + stats
         + pr_section
         + "<h2>projects</h2>"
-        + "<div class='card' style='padding:6px 10px'><table>"
-        "<thead><tr><th>project</th><th>branch</th><th>gate</th>"
-        "<th style='text-align:right'>unresolved</th><th>verdict</th><th>updated</th></tr></thead>"
-        f"<tbody>{rows}</tbody></table></div>"
+        + "<div class='card' style='padding:6px 10px'><div class='tablewrap'><table>"
+        "<caption class='sr-only'>Projects</caption>"
+        "<thead><tr><th scope='col'>project</th><th scope='col'>branch</th>"
+        "<th scope='col'>gate</th>"
+        "<th scope='col' style='text-align:right'>unresolved</th>"
+        "<th scope='col'>verdict</th><th scope='col'>updated</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table></div></div>"
     )
     return _layout("overview", body, nav=nav)
 
@@ -598,17 +612,36 @@ def _filter_bar(
     q = filters.get("q") or ""
     sev = (filters.get("sev") or "").upper()
     typ = (filters.get("type") or "").upper()
+    keep = {
+        key: value
+        for key, value in filters.items()
+        if value and key in ("sort", "dir")
+    }
+
+    def params(**overrides: str) -> dict[str, str]:
+        merged = {"q": q, "sev": sev, "type": typ, **keep}
+        merged.update(overrides)
+        return merged
+
     parts = ["<div class='filters'>"]
-    hidden = ""
+    hidden = "".join(
+        f"<input type='hidden' name='{html.escape(key)}' value='{html.escape(value)}'>"
+        for key, value in keep.items()
+    )
     if sev:
         hidden += f"<input type='hidden' name='sev' value='{html.escape(sev)}'>"
     if typ:
         hidden += f"<input type='hidden' name='type' value='{html.escape(typ)}'>"
+    reset = (
+        f"<a class='filter' href='{html.escape(base_path)}'>reset</a>"
+        if q or sev or typ
+        else ""
+    )
     parts.append(
         f"<form method='get' action='{html.escape(base_path)}'>"
         f"<input type='text' name='q' value='{html.escape(q)}' "
-        "placeholder='Search file, rule or message'>"
-        f"{hidden}<button>Search</button></form>"
+        "aria-label='Search issues' placeholder='Search file, rule or message'>"
+        f"{hidden}<button>Search</button></form>{reset}"
     )
     sev_counts = _count_attr(issues, "severity")
     for candidate in SEVERITY_ORDER:
@@ -617,14 +650,14 @@ def _filter_bar(
             parts.append(
                 _filter_link(
                     base_path,
-                    {"q": q, "sev": candidate, "type": typ},
+                    params(sev=candidate),
                     f"{candidate} {count}",
                     active=candidate == sev,
                 )
             )
     parts.append(
         _filter_link(
-            base_path, {"q": q, "sev": "", "type": typ}, "all", active=not sev
+            base_path, params(sev=""), "all severities", active=not sev
         )
     )
     parts.append("<span class='spacer'></span>")
@@ -633,10 +666,14 @@ def _filter_bar(
         parts.append(
             _filter_link(
                 base_path,
-                {"q": q, "sev": sev, "type": candidate},
+                params(type=candidate),
                 f"{candidate} {count}",
                 active=candidate == typ,
             )
+        )
+    if typ:
+        parts.append(
+            _filter_link(base_path, params(type=""), "all types", active=False)
         )
     parts.append("</div>")
     return "".join(parts)
@@ -654,7 +691,7 @@ def _pager(
     start = (page_no - 1) * PAGE_SIZE + 1
     end = min(total, page_no * PAGE_SIZE)
 
-    def link(target: int, label: str) -> str:
+    def link(target: int, label: str, rel: str | None = None) -> str:
         params = {
             key: value
             for key, value in filters.items()
@@ -662,7 +699,8 @@ def _pager(
         }
         params["page"] = str(target)
         url = f"{base_path}?{urlencode(params)}"
-        return f"<a rel='{label}' href='{html.escape(url)}'>{label}</a>"
+        rel_attr = f" rel='{rel}'" if rel else ""
+        return f"<a{rel_attr} href='{html.escape(url)}'>{label}</a>"
 
     if pages <= 7:
         numbers: list[int | None] = list(range(1, pages + 1))
@@ -686,10 +724,14 @@ def _pager(
         else:
             page_links.append(link(number, str(number)))
     prev_link = (
-        "<span class='off'>prev</span>" if page_no <= 1 else link(page_no - 1, "prev")
+        "<span class='off'>prev</span>"
+        if page_no <= 1
+        else link(page_no - 1, "prev", rel="prev")
     )
     next_link = (
-        "<span class='off'>next</span>" if page_no >= pages else link(page_no + 1, "next")
+        "<span class='off'>next</span>"
+        if page_no >= pages
+        else link(page_no + 1, "next", rel="next")
     )
     return (
         f"<div class='pager'><span>Showing {start}&ndash;{end} of {total}</span>"
@@ -766,6 +808,24 @@ def _sort_link(
     return f"<a href='{html.escape(url)}'>{label}{arrow}</a>"
 
 
+def _sort_th(
+    label: str,
+    key: str,
+    sort: str,
+    direction: str,
+    base_path: str,
+    filters: dict[str, str],
+) -> str:
+    active = key == sort
+    aria = (
+        ("ascending" if direction == "asc" else "descending") if active else "none"
+    )
+    return (
+        f"<th scope='col' aria-sort='{aria}'>"
+        f"{_sort_link(label, key, sort, direction, base_path, filters)}</th>"
+    )
+
+
 def _issues_section(
     issues: list[dict[str, Any]],
     *,
@@ -834,13 +894,13 @@ def _issues_section(
         )
     header = (
         "<thead><tr>"
-        f"<th scope='col'>{_sort_link('severity', 'severity', sort, direction, base_path, filters)}</th>"
-        "<th scope='col'>type</th>"
-        f"<th scope='col'>{_sort_link('file &middot; line', 'file', sort, direction, base_path, filters)}</th>"
-        f"<th scope='col'>{_sort_link('rule', 'rule', sort, direction, base_path, filters)}</th>"
-        "<th scope='col'>message</th>"
-        "<th scope='col'><span class='sr-only'>open in SonarQube</span></th>"
-        "</tr></thead>"
+        + _sort_th("severity", "severity", sort, direction, base_path, filters)
+        + "<th scope='col'>type</th>"
+        + _sort_th("file &middot; line", "file", sort, direction, base_path, filters)
+        + _sort_th("rule", "rule", sort, direction, base_path, filters)
+        + "<th scope='col'>message</th>"
+        + "<th scope='col'><span class='sr-only'>open in SonarQube</span></th>"
+        + "</tr></thead>"
     )
     return (
         "<div class='card' style='padding:0'>"
@@ -934,10 +994,13 @@ def _project_page(
             for pr in prs
         )
         pr_section = (
-            "<h2>pull request reports</h2><div class='card' style='padding:6px 10px'><table>"
-            "<thead><tr><th>PR</th><th>repository</th><th>gate</th>"
-            "<th style='text-align:right'>issues</th><th>verdict</th><th>recorded</th>"
-            f"</tr></thead><tbody>{pr_rows}</tbody></table></div>"
+            "<h2>pull request reports</h2>"
+            "<div class='card' style='padding:6px 10px'><div class='tablewrap'><table>"
+            "<caption class='sr-only'>Pull request reports</caption>"
+            "<thead><tr><th scope='col'>PR</th><th scope='col'>repository</th>"
+            "<th scope='col'>gate</th><th scope='col' style='text-align:right'>issues</th>"
+            "<th scope='col'>verdict</th><th scope='col'>recorded</th>"
+            f"</tr></thead><tbody>{pr_rows}</tbody></table></div></div>"
         )
     chips = "".join(
         f"<span class='chip'>{html.escape(str(name))} <span class='muted'>=</span> "
@@ -1015,10 +1078,14 @@ def _project_page(
         "</div>"
         + "<h2>latest measures</h2>"
         f"<div class='chips'>{chips_html}</div>"
-        + "<h2>snapshots</h2><div class='card' style='padding:6px 10px'><table>"
-        "<thead><tr><th>time</th><th>branch</th><th>gate</th>"
-        "<th style='text-align:right'>issues</th><th>degraded</th></tr></thead>"
-        f"<tbody>{rows}</tbody></table></div>"
+        + "<h2>snapshots</h2>"
+        "<div class='card' style='padding:6px 10px'><div class='tablewrap'><table>"
+        "<caption class='sr-only'>Snapshots</caption>"
+        "<thead><tr><th scope='col'>time</th><th scope='col'>branch</th>"
+        "<th scope='col'>gate</th>"
+        "<th scope='col' style='text-align:right'>issues</th>"
+        "<th scope='col'>degraded</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table></div></div>"
         "<p class='muted mono' style='margin-top:26px'><a href='/'>&larr; overview</a></p>"
     )
     crumbs = _crumbs([("Overview", "/"), (project_key, None)])

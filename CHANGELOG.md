@@ -41,6 +41,10 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
   relative timestamps with full ISO tooltips, sticky headers, landmark and
   table semantics for accessibility, SonarQube deep links, and a notice when
   a snapshot holds fewer issues than the analysis reports.
+- Fix dashboard scrollbars (cards no longer become scroll containers; tables
+  scroll only inside their wrapper; thin themed scrollbar styling), preserve
+  sort state when filtering, add explicit "all types" / "all severities" /
+  reset controls, and expose `aria-sort` on sortable headers.
 - `sak auth set` strips a UTF-8 BOM/whitespace picked up when piping tokens
   on Windows (found during real-environment testing).
 - `sak serve` — read-only dashboard on `127.0.0.1` with inline SVG trends,
