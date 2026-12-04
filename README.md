@@ -6,7 +6,7 @@ Status: `0.0.1` — M0–M3 complete: setup/auth/diagnostics, Sonar+GitHub data 
 
 ## Security posture
 
-- **Token never leaves the machine.** Tokens live in the Windows Credential Manager (`sak/sonar-token`, `sak/github-token`). The CLI reads them at runtime; they are never printed, logged, or passed as CLI arguments.
+- **Token never leaves the machine.** Tokens live in the OS credential store — Windows Credential Manager (`sak/sonar-token`, `sak/github-token`) or, on Linux, libsecret via `secret-tool` — with environment variables as a documented fallback. The CLI reads them at runtime; they are never printed, logged, or passed as CLI arguments.
 - **Read-only.** The HTTP client only issues GET requests. There is no code path that can write to SonarQube.
 - **Zero new outbound connections.** Hosts are allowlisted in the HTTP client: the configured SonarQube host and the configured CI host only. No telemetry.
 - **Zero runtime dependencies.** Pure Python standard library; credential access goes through `ctypes` directly to `advapi32`.
@@ -19,6 +19,22 @@ pip install .\dist\sak-0.0.1-py3-none-any.whl   # wheel from the shared drive / 
 ```
 
 Python 3.9+; no runtime dependencies.
+
+### Platform support
+
+| Platform | Token storage | Notes |
+|---|---|---|
+| Windows | Credential Manager (`ctypes`, no extra tools) | Full support |
+| Linux | libsecret via `secret-tool` (install `libsecret-tools`) | Full support; falls back to `SONAR_TOKEN`/`GITHUB_TOKEN` when `secret-tool` is missing |
+| macOS | None yet | Use the environment-variable fallback |
+
+Linux quickstart:
+
+```bash
+sudo apt install libsecret-tools     # Debian/Ubuntu; needs a running secret service
+pip install ./dist/sonar_agent_kit-0.0.1-py3-none-any.whl
+sak init && sak auth set sonar && sak doctor
+```
 
 ## Quickstart
 

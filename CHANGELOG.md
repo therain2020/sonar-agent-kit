@@ -47,6 +47,9 @@ Initial release: read-only local SonarQube / GitHub CI bridge for AI agents.
   scroll only inside their wrapper; thin themed scrollbar styling), preserve
   sort state when filtering, add explicit "all types" / "all severities" /
   reset controls, and expose `aria-sort` on sortable headers.
+- Linux support: tokens are stored in libsecret via `secret-tool`
+  (`service=sak, account=sonar|github`), with silent environment-variable
+  fallback when the tool is absent; add Linux classifiers and docs.
 - `sak auth set` strips a UTF-8 BOM/whitespace picked up when piping tokens
   on Windows (found during real-environment testing).
 - `sak serve` — read-only dashboard on `127.0.0.1` with inline SVG trends,

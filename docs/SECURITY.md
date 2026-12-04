@@ -51,10 +51,14 @@ and never logged.
 
 | Item | Location | Notes |
 |---|---|---|
-| Sonar token | Windows Credential Manager `sak/sonar-token` | Generic credential; written by `sak auth set sonar` |
-| GitHub token | Windows Credential Manager `sak/github-token` | Written by `sak auth set github` |
-| Fallback | `SONAR_TOKEN` / `GITHUB_TOKEN` environment variables | Used only when no stored credential exists |
+| Sonar token | Windows Credential Manager `sak/sonar-token` (Windows) or libsecret `service=sak, account=sonar` (Linux) | Written by `sak auth set sonar` |
+| GitHub token | Windows Credential Manager `sak/github-token` (Windows) or libsecret `service=sak, account=github` (Linux) | Written by `sak auth set github` |
+| Fallback | `SONAR_TOKEN` / `GITHUB_TOKEN` environment variables | Used only when no stored credential exists (including Linux without `secret-tool`) |
 | `gh` CLI | `gh auth token` | Used only in `gh`/`auto` mode |
+
+On Linux the credential backend shells out to `secret-tool` (libsecret). If the
+tool is missing, reads silently fall back to environment variables and writes
+fail with an explicit message; nothing is ever written to disk.
 
 Status output is masked: `sak auth status` prints at most the last four
 characters (`****abcd`).

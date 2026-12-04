@@ -67,7 +67,7 @@ def sak_env(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     monkeypatch.setenv("SONAR_TOKEN", "sonar-token-for-tests-9876")
     monkeypatch.setenv("GITHUB_TOKEN", "github-token-for-tests-5432")
-    monkeypatch.setattr(credentials, "_win_get", lambda name: None)
+    monkeypatch.setattr(credentials, "_store_get", lambda name: None)
     return tmp_path
 
 

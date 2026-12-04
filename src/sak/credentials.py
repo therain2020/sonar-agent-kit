@@ -36,6 +36,58 @@ def _target(name: str) -> str:
     return TARGET_PREFIX + name
 
 
+_SECRET_TOOL_TIMEOUT = 10
+
+
+def _run_secret_tool(args: list[str], input_text: str | None = None):
+    try:
+        return subprocess.run(
+            ["secret-tool", *args],
+            input=input_text,
+            capture_output=True,
+            text=True,
+            timeout=_SECRET_TOOL_TIMEOUT,
+        )
+    except FileNotFoundError:
+        raise CredentialError(
+            "secret-tool is not installed; install libsecret-tools or set the "
+            "SONAR_TOKEN / GITHUB_TOKEN environment variable"
+        ) from None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CredentialError(f"secret-tool failed: {exc}") from None
+
+
+def secret_tool_lookup(name: str) -> str | None:
+    try:
+        proc = _run_secret_tool(["lookup", "service", "sak", "account", name])
+    except CredentialError:
+        return None
+    if proc.returncode != 0:
+        return None
+    token = (proc.stdout or "").strip()
+    return token or None
+
+
+def secret_tool_store(name: str, value: str) -> None:
+    proc = _run_secret_tool(
+        ["store", f"--label={_target(name)}", "service", "sak", "account", name],
+        input_text=value,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise CredentialError(
+            f"secret-tool store failed: {detail or 'unknown error'}"
+        )
+
+
+def secret_tool_clear(name: str) -> bool:
+    try:
+        proc = _run_secret_tool(["clear", "service", "sak", "account", name])
+    except CredentialError:
+        return False
+    return proc.returncode == 0
+
+
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
@@ -80,7 +132,7 @@ if sys.platform == "win32":
     _advapi32.CredFree.argtypes = [ctypes.c_void_p]
     _advapi32.CredFree.restype = None
 
-    def _win_get(name: str) -> str | None:
+    def _store_get(name: str) -> str | None:
         credential = ctypes.POINTER(_CREDENTIAL)()
         ok = _advapi32.CredReadW(
             _target(name), _CRED_TYPE_GENERIC, 0, ctypes.byref(credential)
@@ -99,7 +151,7 @@ if sys.platform == "win32":
         finally:
             _advapi32.CredFree(credential)
 
-    def _win_set(name: str, value: str) -> None:
+    def _store_set(name: str, value: str) -> None:
         blob = value.encode("utf-16-le")
         buffer = (ctypes.c_ubyte * len(blob)).from_buffer_copy(blob)
         credential = _CREDENTIAL()
@@ -112,7 +164,7 @@ if sys.platform == "win32":
         if not _advapi32.CredWriteW(ctypes.byref(credential), 0):
             raise CredentialError(f"CredWriteW failed with error {ctypes.get_last_error()}")
 
-    def _win_delete(name: str) -> bool:
+    def _store_delete(name: str) -> bool:
         if not _advapi32.CredDeleteW(_target(name), _CRED_TYPE_GENERIC, 0):
             error = ctypes.get_last_error()
             if error == _ERROR_NOT_FOUND:
@@ -120,23 +172,34 @@ if sys.platform == "win32":
             raise CredentialError(f"CredDeleteW failed with error {error}")
         return True
 
+elif sys.platform.startswith("linux"):
+
+    def _store_get(name: str) -> str | None:
+        return secret_tool_lookup(name)
+
+    def _store_set(name: str, value: str) -> None:
+        secret_tool_store(name, value)
+
+    def _store_delete(name: str) -> bool:
+        return secret_tool_clear(name)
+
 else:
-    def _win_get(name: str) -> str | None:
+    def _store_get(name: str) -> str | None:
         return None
 
-    def _win_set(name: str, value: str) -> None:
+    def _store_set(name: str, value: str) -> None:
         raise CredentialError(
-            "Windows Credential Manager is unavailable on this platform; "
+            "no native credential store on this platform; "
             f"set the {ENV_VARS.get(name, 'token')} environment variable instead"
         )
 
-    def _win_delete(name: str) -> bool:
+    def _store_delete(name: str) -> bool:
         return False
 
 
 def get_token(name: str) -> tuple[str | None, str]:
     """Return ``(token, source)``; source is ``credential_manager``, ``environment``, or ``""``."""
-    token = _win_get(name)
+    token = _store_get(name)
     if token:
         return token, "credential_manager"
     env_var = ENV_VARS.get(name)
@@ -151,11 +214,11 @@ def set_token(name: str, value: str) -> None:
     cleaned = clean_token(value)
     if not cleaned:
         raise CredentialError("empty token")
-    _win_set(name, cleaned)
+    _store_set(name, cleaned)
 
 
 def delete_token(name: str) -> bool:
-    return _win_delete(name)
+    return _store_delete(name)
 
 
 AUTH_MODES = ("pat", "gh", "auto")
