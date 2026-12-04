@@ -253,7 +253,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     cfg = load_config()
     port = args.port or int((cfg.get("dashboard") or {}).get("port") or 8765)
-    httpd = create_server(port, history_path())
+    try:
+        httpd = create_server(port, history_path())
+    except OSError as exc:
+        print(f"error: cannot start dashboard on 127.0.0.1:{port}: {exc}", file=sys.stderr)
+        return 2
     print(f"dashboard: http://127.0.0.1:{httpd.server_address[1]}  (Ctrl+C to stop)")
     try:
         httpd.serve_forever()
