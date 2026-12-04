@@ -116,6 +116,37 @@ def test_issues_pagination_and_compaction(serve, handler_factory):
     assert data["items"][0]["component"] == "src/x.py"
 
 
+def test_issue_stats_from_facets(serve, handler_factory):
+    def search(query):
+        assert query["facets"] == "types,severities"
+        return 200, {
+            "total": 42,
+            "issues": [],
+            "facets": [
+                {
+                    "property": "types",
+                    "values": [
+                        {"val": "BUG", "count": 20},
+                        {"val": "CODE_SMELL", "count": 22},
+                    ],
+                },
+                {
+                    "property": "severities",
+                    "values": [
+                        {"val": "MAJOR", "count": 30},
+                        {"val": "MINOR", "count": 12},
+                    ],
+                },
+            ],
+        }
+
+    client = make_client(serve(handler_factory({"/api/issues/search": search})))
+    stats = client.issue_stats("proj")
+    assert stats["total"] == 42
+    assert stats["by_type"] == {"BUG": 20, "CODE_SMELL": 22}
+    assert stats["by_severity"] == {"MAJOR": 30, "MINOR": 12}
+
+
 def test_http_error_surfaces_status(serve, handler_factory):
     routes = {"/api/qualitygates/project_status": lambda q: (400, {"errors": [{"msg": "nope"}]})}
     client = make_client(serve(handler_factory(routes)))

@@ -166,6 +166,40 @@ class SonarClient:
             page += 1
         return {"total": total, "items": items}
 
+    def issue_stats(
+        self,
+        project_key: str,
+        pull_request: int | str | None = None,
+        branch: str | None = None,
+    ) -> dict[str, Any]:
+        """Exact counts by type and severity, independent of the fetch limit."""
+        params: dict[str, Any] = {
+            "componentKeys": project_key,
+            "resolved": "false",
+            "facets": "types,severities",
+            "ps": 1,
+            "p": 1,
+        }
+        if pull_request is not None:
+            params["pullRequest"] = str(pull_request)
+        elif branch:
+            params["branch"] = branch
+        data = self._get_json("/api/issues/search", params)
+        facets: dict[str, dict[str, int]] = {"types": {}, "severities": {}}
+        if isinstance(data, dict):
+            for facet in data.get("facets") or []:
+                property_name = facet.get("property")
+                if property_name in facets:
+                    facets[property_name] = {
+                        str(value.get("val")): int(value.get("count") or 0)
+                        for value in facet.get("values") or []
+                    }
+        return {
+            "total": int(data.get("total") or 0) if isinstance(data, dict) else 0,
+            "by_type": facets["types"],
+            "by_severity": facets["severities"],
+        }
+
     def measures(
         self,
         project_key: str,

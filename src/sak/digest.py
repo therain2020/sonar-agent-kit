@@ -189,6 +189,19 @@ def build_report(
         sonar_error = str(exc)
         gate = None
 
+    stats: dict[str, Any] | None = None
+    if sonar_error is None:
+        try:
+            if caps.pr_analysis is not False:
+                try:
+                    stats = sonar.issue_stats(key, pull_request=pr_number)
+                except HttpError:
+                    stats = None
+            if stats is None:
+                stats = sonar.issue_stats(key)
+        except HttpError:
+            stats = None
+
     gate_status = (gate or {}).get("status")
     verdict, exit_code = decide_verdict(gate_status, sonar_state, sonar_error)
     items = (issues or {}).get("items") or []
@@ -222,6 +235,7 @@ def build_report(
                 "by_type": _count_by(items, "type"),
                 "items": items,
             },
+            "stats": stats,
             "error": sonar_error,
         },
         "verdict": verdict,
@@ -243,19 +257,27 @@ def build_project(
     caps = sonar.capabilities()
     degraded_reason: str | None = None
 
-    def fetch(use_branch: bool) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    def fetch(use_branch: bool) -> tuple[
+        dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any] | None
+    ]:
         target = branch if use_branch else None
+        stats: dict[str, Any] | None
+        try:
+            stats = sonar.issue_stats(project_key, branch=target)
+        except HttpError:
+            stats = None
         return (
             sonar.quality_gate(project_key, branch=target),
             sonar.measures(project_key, DEFAULT_METRICS, branch=target),
             sonar.issues(project_key, branch=target, limit=50),
+            stats,
         )
 
     try:
-        gate, measures, issues = fetch(True)
+        gate, measures, issues, stats = fetch(True)
     except HttpError as exc:
         if branch and exc.status in (400, 404):
-            gate, measures, issues = fetch(False)
+            gate, measures, issues, stats = fetch(False)
             degraded_reason = (
                 f"branch analysis unavailable (HTTP {exc.status}); "
                 "showing default branch"
@@ -286,6 +308,7 @@ def build_project(
         "unresolved_issues": int(issues.get("total") or 0),
         "by_type": _count_by(items, "type"),
         "items": items,
+        "stats": stats,
         "local": checkout.as_dict(),
         "degraded": degraded_reason is not None,
         "degraded_reason": degraded_reason,

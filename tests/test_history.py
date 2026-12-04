@@ -66,6 +66,11 @@ SAMPLE_PROJECT = {
     "measures": {"new_coverage": "61.2", "coverage": "84.0"},
     "unresolved_issues": 7,
     "by_type": {"CODE_SMELL": 1},
+    "stats": {
+        "total": 7,
+        "by_type": {"BUG": 2, "CODE_SMELL": 5},
+        "by_severity": {"MAJOR": 6, "MINOR": 1},
+    },
     "items": [
         {
             "key": "p1",
@@ -125,6 +130,8 @@ def test_record_project_measures(sak_env):
         issues = store.issues_for(latest["id"])
         assert issues[0]["rule"] == "typescript:S1854"
         assert issues[0]["snippet_json"]
+        stored_stats = json.loads(latest["stats_json"])
+        assert stored_stats["by_type"]["BUG"] == 2
 
 
 def test_history_order_and_latest_project(sak_env):

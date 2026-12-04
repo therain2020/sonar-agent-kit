@@ -26,6 +26,25 @@ CSP = (
 )
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 SEVERITY_ORDER = ("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO")
+SEVERITY_COLORS = {
+    "BLOCKER": "#ff8a80",
+    "CRITICAL": "#ffab91",
+    "MAJOR": "#fdd663",
+    "MINOR": "#8ab4f8",
+    "INFO": "#9aa0a6",
+}
+TYPE_COLORS = {
+    "BUG": "#f28b82",
+    "VULNERABILITY": "#fdd663",
+    "CODE_SMELL": "#8ab4f8",
+    "SECURITY_HOTSPOT": "#c58af9",
+}
+TYPE_LABELS = {
+    "BUG": "Bugs",
+    "VULNERABILITY": "Vulnerabilities",
+    "CODE_SMELL": "Code smells",
+    "SECURITY_HOTSPOT": "Hotspots",
+}
 
 _STYLE = """
 :root {
@@ -106,6 +125,24 @@ h2.first { margin-top: 26px; }
 }
 .stat .value small { font-size: 15px; color: var(--muted); letter-spacing: 0; }
 .stat .label { margin-top: 6px; }
+.kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 24px 0; }
+.kpi .card { padding: 18px 20px; }
+.kpi .num {
+  font-size: 34px; font-weight: 300; letter-spacing: -.03em; line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.kpi .unit { font-size: 13px; color: var(--muted); margin-left: 6px; }
+.dist-bar {
+  display: flex; height: 10px; border-radius: 999px; overflow: hidden;
+  background: rgba(255, 255, 255, .06); margin-top: 12px;
+}
+.dist-bar span { display: block; height: 100%; }
+.legend {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none;
+  margin: 12px 0 0; padding: 0; font: 12px var(--mono); color: var(--muted);
+}
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.legend b { color: var(--text); font-weight: 500; }
 .pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px;
   border-radius: var(--pill); border: 1px solid transparent;
@@ -436,6 +473,16 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
 
     measures = json.loads(latest.get("measures_json") or "{}")
     by_type = json.loads(latest.get("by_type_json") or "{}")
+    stats = json.loads(latest.get("stats_json") or "{}") or {}
+    type_counts = {
+        str(key): int(value or 0)
+        for key, value in (stats.get("by_type") or by_type).items()
+    }
+    severity_counts = {
+        str(key): int(value or 0)
+        for key, value in (stats.get("by_severity") or {}).items()
+    }
+    total_issues = int(stats.get("total") or latest.get("issues_total") or 0)
     history = store.history(project_key)
     coverage_points: list[float] = []
     issue_points: list[float] = []
@@ -499,43 +546,42 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         f"{html.escape(str(value))}</span>"
         for name, value in measures.items()
     )
-    type_chips = "".join(
-        f"<span class='chip'>{html.escape(str(kind))} <span class='muted'>=</span> {count}</span>"
-        for kind, count in by_type.items()
-    )
     chips_html = chips or "<span class='muted'>none</span>"
-    type_chips_html = type_chips or "<span class='muted'>none</span>"
     issues = store.issues_for(latest["id"])
     issue_blocks_html = (
         _issue_groups_html(issues)
         or "<p class='empty'>No unresolved issues recorded in this snapshot.</p>"
     )
-    total_issues = latest.get("issues_total") or 0
     truncation = (
         f"<p class='notice'>Showing {len(issues)} of {total_issues} unresolved issues "
         "recorded in this snapshot, grouped by file.</p>"
         if total_issues > len(issues)
         else ""
     )
-    stats = (
-        "<div class='grid'>"
-        "<div class='card stat'>"
-        f"<div class='value'>{latest.get('issues_total') or 0}</div>"
-        "<div class='label eyebrow'>unresolved issues</div></div>"
-        "<div class='card stat'>"
-        f"<div class='value'>{len(history)}</div>"
-        "<div class='label eyebrow'>snapshots in history</div></div>"
-        "<div class='card stat'><div class='value' style='font-size:20px'>"
-        f"{_pill(latest.get('gate_status'))}</div>"
-        "<div class='label eyebrow'>latest quality gate</div></div>"
+    kpis = (
+        "<div class='kpi'>"
+        + _kpi(total_issues, "unresolved issues")
+        + _kpi(type_counts.get("BUG", 0), "bugs")
+        + _kpi(type_counts.get("VULNERABILITY", 0), "vulnerabilities")
+        + _kpi(type_counts.get("CODE_SMELL", 0), "code smells")
+        + _kpi(len(history), "snapshots in history")
+        + "</div>"
+    )
+    distributions = (
+        "<div class='grid two'>"
+        "<div class='card'><h2 class='first'>by severity</h2>"
+        f"{_distribution_html(severity_counts, SEVERITY_COLORS)}</div>"
+        "<div class='card'><h2 class='first'>by type</h2>"
+        f"{_distribution_html(type_counts, TYPE_COLORS)}</div>"
         "</div>"
     )
     body = (
-        "<p class='eyebrow'>project &middot; "
+        f"<p class='eyebrow'>project &middot; {_pill(latest.get('gate_status'))} &middot; "
         f"{html.escape(latest.get('branch') or 'default branch')} &middot; "
         f"{html.escape(latest.get('created_at') or '')}</p>"
         f"<h1 class='display'>{html.escape(project_key)}</h1>"
-        + stats
+        + kpis
+        + distributions
         + "<h2>unresolved issues &middot; grouped by file</h2>"
         + truncation
         + issue_blocks_html
@@ -548,8 +594,6 @@ def _project_page(store: HistoryStore, project_key: str) -> str:
         "</div>"
         + "<h2>latest measures</h2>"
         f"<div class='chips'>{chips_html}</div>"
-        + "<h2>latest issue types</h2>"
-        f"<div class='chips'>{type_chips_html}</div>"
         + "<h2>snapshots</h2><div class='card' style='padding:6px 10px'><table>"
         "<thead><tr><th>time</th><th>branch</th><th>gate</th>"
         "<th style='text-align:right'>issues</th><th>degraded</th></tr></thead>"
@@ -571,15 +615,15 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
         )
         return _layout(f"{repo} #{number}", body, nav=nav)
     nav = _nav(store, current=snapshot.get("project_key"))
+    stats = json.loads(snapshot.get("stats_json") or "{}") or {}
+    type_counts = {
+        str(key): int(value or 0) for key, value in (stats.get("by_type") or {}).items()
+    }
+    severity_counts = {
+        str(key): int(value or 0)
+        for key, value in (stats.get("by_severity") or {}).items()
+    }
     blocks = _issue_groups_html(snapshot["issues"], open_first=2)
-    counts = snapshot.get("by_type_json") or "{}"
-    try:
-        type_chips = "".join(
-            f"<span class='chip'>{html.escape(str(kind))} <span class='muted'>=</span> {count}</span>"
-            for kind, count in json.loads(counts).items()
-        )
-    except (TypeError, ValueError):
-        type_chips = ""
     project_key = html.escape(snapshot.get("project_key") or "")
     project_link = (
         f" &middot; <a href='/project/{project_key}'>{project_key}</a>"
@@ -602,8 +646,20 @@ def _pr_page(store: HistoryStore, repo: str, number: int) -> str:
         "<div class='label eyebrow'>new code issues</div></div>"
         "</div>"
     )
-    if type_chips:
-        body += f"<div class='chips'>{type_chips}</div>"
+    if type_counts or severity_counts:
+        body += (
+            "<div class='kpi'>"
+            + _kpi(type_counts.get("BUG", 0), "bugs")
+            + _kpi(type_counts.get("VULNERABILITY", 0), "vulnerabilities")
+            + _kpi(type_counts.get("CODE_SMELL", 0), "code smells")
+            + "</div>"
+            "<div class='grid two'>"
+            "<div class='card'><h2 class='first'>by severity</h2>"
+            f"{_distribution_html(severity_counts, SEVERITY_COLORS)}</div>"
+            "<div class='card'><h2 class='first'>by type</h2>"
+            f"{_distribution_html(type_counts, TYPE_COLORS)}</div>"
+            "</div>"
+        )
     blocks_html = blocks or "<p class='empty'>no issues recorded</p>"
     body += (
         "<h2>issues &middot; grouped by file</h2>"
@@ -660,6 +716,36 @@ def _issue_groups_html(issues: list[dict[str, Any]], open_first: int = 1) -> str
             "</details>"
         )
     return "".join(parts)
+
+
+def _kpi(count: int, label: str) -> str:
+    return (
+        f"<div class='card'><div class='num'>{count}</div>"
+        f"<div class='label eyebrow'>{html.escape(label)}</div></div>"
+    )
+
+
+def _distribution_html(counts: dict[str, int], colors: dict[str, str]) -> str:
+    merged = {
+        str(name): int(count or 0)
+        for name, count in counts.items()
+        if int(count or 0) > 0
+    }
+    if not merged:
+        return "<p class='muted'>No issues in this snapshot.</p>"
+    total = sum(merged.values())
+    ordered = sorted(merged.items(), key=lambda item: -item[1])
+    bar = "".join(
+        f"<span style='width:{count / total * 100:.1f}%;"
+        f"background:{colors.get(name, '#9aa0a6')}'></span>"
+        for name, count in ordered
+    )
+    legend = "".join(
+        f"<li><i style='background:{colors.get(name, '#9aa0a6')}'></i>"
+        f"{html.escape(name)} <b>{count}</b> {count / total * 100:.0f}%</li>"
+        for name, count in ordered
+    )
+    return f"<div class='dist-bar'>{bar}</div><ul class='legend'>{legend}</ul>"
 
 
 def _snippet_html(raw: Any) -> str:

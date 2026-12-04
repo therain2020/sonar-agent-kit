@@ -85,10 +85,11 @@ dashboard's PR page.
 and `project` runs. It binds to `127.0.0.1` only, serves no JavaScript or
 external assets, and sets `Content-Security-Policy` with inline styles only
 (`style-src 'self' 'unsafe-inline'`, `script-src 'none'`).
-Pages: overview (pull request reports + projects), per-project gate, measures,
-trends (inline SVG) and the unresolved issue list with code snippets, per-PR
-issue detail; JSON mirrors at `/api/projects`, `/api/project/<key>`,
-`/api/pr/<owner>/<repo>/<n>`.
+Pages: overview (pull request reports + projects), per-project KPI tiles,
+type/severity distribution bars (exact counts from Sonar facets), trends
+(inline SVG) and the unresolved issue list grouped by file with code
+snippets, per-PR issue detail; JSON mirrors at `/api/projects`,
+`/api/project/<key>`, `/api/pr/<owner>/<repo>/<n>`.
 
 ## For AI agents
 

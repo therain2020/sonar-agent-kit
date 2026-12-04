@@ -83,6 +83,8 @@ def test_project_page_with_trend(dashboard):
     assert "unresolved issues" in body
     assert "<details" in body  # issues grouped by file, collapsible
     assert "const unused = compute()" in body
+    assert "by severity" in body and "by type" in body
+    assert "code smells" in body  # KPI tiles from facets
 
 
 def test_pr_page_lists_issues_with_code(dashboard):

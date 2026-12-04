@@ -76,6 +76,10 @@ def _sonar_routes(gate_status="OK", component="src/x.py", line=42):
         assert query["pullRequest"] == "1"
         return 200, {
             "total": 1,
+            "facets": [
+                {"property": "types", "values": [{"val": "BUG", "count": 1}]},
+                {"property": "severities", "values": [{"val": "MAJOR", "count": 1}]},
+            ],
             "issues": [
                 {
                     "key": "k1",
@@ -115,6 +119,7 @@ def test_build_report_pass(serve, handler_factory, configure):
     assert report["sonar"]["new_code_issues"]["total"] == 1
     assert report["sonar"]["new_code_issues"]["by_type"] == {"BUG": 1}
     assert report["sonar"]["new_code_issues"]["items"][0]["component"] == "src/x.py"
+    assert report["sonar"]["stats"]["by_type"] == {"BUG": 1}
     assert report["degraded"] is False
     assert report["degraded_reason"] is None
 
@@ -219,7 +224,29 @@ def test_build_project(serve, handler_factory, configure):
                 }
             },
         ),
-        "/api/issues/search": lambda q: (200, {"total": 5, "issues": []}),
+        "/api/issues/search": lambda q: (
+            200,
+            {
+                "total": 5,
+                "issues": [],
+                "facets": [
+                    {
+                        "property": "types",
+                        "values": [
+                            {"val": "BUG", "count": 3},
+                            {"val": "CODE_SMELL", "count": 2},
+                        ],
+                    },
+                    {
+                        "property": "severities",
+                        "values": [
+                            {"val": "MAJOR", "count": 4},
+                            {"val": "MINOR", "count": 1},
+                        ],
+                    },
+                ],
+            },
+        ),
     }
     configure(serve(handler_factory(routes)))
 
@@ -228,6 +255,8 @@ def test_build_project(serve, handler_factory, configure):
     assert data["gate"]["status"] == "OK"
     assert data["measures"] == {"new_coverage": "61.2", "coverage": "84.0"}
     assert data["unresolved_issues"] == 5
+    assert data["stats"]["total"] == 5
+    assert data["stats"]["by_type"] == {"BUG": 3, "CODE_SMELL": 2}
     assert data["degraded"] is False
 
 

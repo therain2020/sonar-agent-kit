@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     measures_json TEXT,
     issues_total INTEGER NOT NULL DEFAULT 0,
     by_type_json TEXT,
+    stats_json TEXT,
     degraded INTEGER NOT NULL DEFAULT 0,
     verdict TEXT
 );
@@ -75,12 +76,17 @@ class HistoryStore:
         self._migrate()
 
     def _migrate(self) -> None:
-        columns = {
+        issue_columns = {
             row[1] for row in self._conn.execute("PRAGMA table_info(issues)").fetchall()
         }
-        if "snippet_json" not in columns:
+        if "snippet_json" not in issue_columns:
             self._conn.execute("ALTER TABLE issues ADD COLUMN snippet_json TEXT")
-            self._conn.commit()
+        snapshot_columns = {
+            row[1] for row in self._conn.execute("PRAGMA table_info(snapshots)").fetchall()
+        }
+        if "stats_json" not in snapshot_columns:
+            self._conn.execute("ALTER TABLE snapshots ADD COLUMN stats_json TEXT")
+        self._conn.commit()
 
     def close(self) -> None:
         self._conn.close()
@@ -109,6 +115,7 @@ class HistoryStore:
             measures_json=None,
             issues_total=int(issues.get("total") or 0),
             by_type=issues.get("by_type") or {},
+            stats=sonar.get("stats"),
             degraded=bool(report.get("degraded")),
             verdict=report.get("verdict"),
         )
@@ -144,6 +151,7 @@ class HistoryStore:
             measures_json=json.dumps(project.get("measures") or {}, sort_keys=True),
             issues_total=int(project.get("unresolved_issues") or 0),
             by_type=project.get("by_type") or {},
+            stats=project.get("stats"),
             degraded=bool(project.get("degraded")),
             verdict=None,
         )
@@ -165,13 +173,15 @@ class HistoryStore:
         measures_json: str | None,
         issues_total: int,
         by_type: dict[str, int],
+        stats: dict[str, Any] | None,
         degraded: bool,
         verdict: str | None,
     ) -> int:
         cursor = self._conn.execute(
             "INSERT INTO snapshots (created_at, host, repo, project_key, branch, pull_request,"
-            " analysis_id, gate_status, measures_json, issues_total, by_type_json, degraded, verdict)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " analysis_id, gate_status, measures_json, issues_total, by_type_json, stats_json,"
+            " degraded, verdict)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 created_at,
                 host,
@@ -184,6 +194,7 @@ class HistoryStore:
                 measures_json,
                 issues_total,
                 json.dumps(by_type, sort_keys=True),
+                json.dumps(stats, sort_keys=True) if stats else None,
                 int(degraded),
                 verdict,
             ),
